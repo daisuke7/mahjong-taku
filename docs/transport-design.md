@@ -227,3 +227,8 @@ hello に載せてロビーで検出し、違えば「アプリのバージョ�
 - Multipeer Connectivity(Deprecated 表示)
   https://developer.apple.com/documentation/multipeerconnectivity
 - pub.dev: bluetooth_low_energy / flutter_blue_plus / flutter_ble_peripheral(2026-09-12 時点)
+
+## 追記(2026-12-03): Matrix
+
+Matrix を 4 つ目の経路にする案を検討した。用途が遠隔対局の中継だけなら独自の中継サーバの方が簡単、
+という評価で、大会・観戦用の公開プロトコルとしての構想とあわせて matrix-idea.md に分けて残した(着手予定なし)。
