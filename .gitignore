@@ -5,9 +5,6 @@ ripai-scope/
 docs/mleague-rule-review.md
 # 公開対象外(ユーザー決定 2026-11-09)。手元には残す
 docs/jev-benchmark-design.md
-# 牌画像(麻雀豆腐)は配布元規約で頒布・転載に事前許諾が要るため同梱しない(2026-11-09)。
-# 取得手順は assets/tiles/README.md。編集部への再配布許諾の確認は公開後に行う予定
-assets/tiles/*.png
 
 # ---- Dart / Flutter 標準 ----
 # Miscellaneous

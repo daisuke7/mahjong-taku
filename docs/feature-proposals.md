@@ -475,3 +475,10 @@ game_engine.dart、riichi_pot_split_test、chankan_furiten_test、river_sideways
 
 https://github.com/daisuke7/mahjong-taku に main を初回 push(253 ファイル、コミット 082be7c)。作成時は private、公開時に public へ。
 push 後の予定: 麻雀豆腐編集部へ牌画像の同梱(再配布)可否を問い合わせ、許諾が出れば assets/tiles/*.png を同梱に戻す。
+
+### 追記(2026-12-15) 牌画像の同梱
+
+2026-11-09 の「push 後の予定」の結果。2026-11-10 に麻雀豆腐の素材ページの掲示板で同梱の可否を問い合わせ、
+2026-12-11 に編集部から許諾の回答があった。`assets/tiles/*.png`(37 ファイル)を .gitignore から外して同梱に戻し、
+取得スクリプト `tool/fetch_tiles.dart` は配布元から取り直す手段として残した。経緯と権利の扱いは
+THIRD_PARTY_LICENSES.md と assets/tiles/README.md。

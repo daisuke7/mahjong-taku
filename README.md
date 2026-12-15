@@ -117,7 +117,7 @@ lib/
   paifu/    牌譜DBの取得・読み出し・検索、再生(ゴースト含む)、読みクイズの出題
   record/   手動牌譜記録のエンジンと保存
   ui/       画面(ホーム・ロビー・対局・牌譜ビューア・クイズ・手動記録・早見表)
-tool/       牌譜DBに対する調査用の Dart スクリプト
+tool/       牌譜DBに対する調査用の Dart スクリプトと、牌画像を配布元から取り直すスクリプト
 test/       ロジックテスト(この実験では人のコードレビューの代わりになる回帰の柱)
 ```
 
@@ -164,7 +164,7 @@ Flutterは **fvm経由** で使うこと(`.fvmrc` でバージョン固定済み
 | nearby_service | 0.2.1 | 近距離接続(iOS: Multipeer Connectivity / Android: Wi-Fi Direct) |
 | bluetooth_low_energy | 6.2.1 | BLE 接続(ホスト=ペリフェラル、参加者=セントラル) |
 | sqlite3 / sqlite3_flutter_libs | 2.9.4 / 0.5.42 | 牌譜 DB(SQLite)の読み出し |
-| archive | 4.0.9 | 牌譜 DB の zip 展開 |
+| archive | 4.0.9 | 牌譜 DB の zip 展開(牌画像の取り直しスクリプトでも使用) |
 | path_provider | 2.1.6 | DB・牌譜ファイルの置き場所 |
 | shared_preferences | 2.5.5 | 中断データ・お気に入り局・ゴースト試行の保存 |
 | wakelock_plus | 1.6.1 | 対局中の画面スリープ防止 |
@@ -177,7 +177,6 @@ WebSocket(LAN 対戦)は `dart:io` の標準機能で、追加パッケージは
 
 ```sh
 fvm flutter pub get
-fvm dart run tool/fetch_tiles.dart   # 牌画像を配布元から取得して assets/tiles/ に配置(初回のみ。詳細は assets/tiles/README.md)
 fvm flutter test           # エンジン・UIのテスト一式
 fvm flutter analyze
 fvm flutter run            # 実機/エミュレータで起動
@@ -194,7 +193,8 @@ fvm flutter run --dart-define=AUTOSTART_SOLO=true   # ソロ対局を自動開�
 
 ### クレジット
 
-- 牌画像素材: [麻雀豆腐](https://majandofu.com/mahjong-images) 提供(個人・商用利用可の無料素材。著作権は同サイトに帰属)。リポジトリには同梱せず、`tool/fetch_tiles.dart` で配布元から取得する
+- 牌画像素材: [麻雀豆腐](https://majandofu.com/mahjong-images) 提供(個人・商用利用可の無料素材。著作権は同サイトに帰属)。
+  麻雀豆腐編集部の許諾(2026-12-11)を得て `assets/tiles/` に同梱している(経緯は [assets/tiles/README.md](assets/tiles/README.md))
 - Mリーグ牌譜データ: [konoui/m-league-game-db](https://github.com/konoui/m-league-game-db)(MIT License, Copyright (c) 2025 konoui)。
   アプリは配布元のリリース `database.zip` を実行時にダウンロードして使い、本リポジトリにデータは同梱しない。
   スキーマのスナップショットを [docs/paifu-db-schema.sql](docs/paifu-db-schema.sql) に置いている
@@ -211,7 +211,7 @@ fvm flutter run --dart-define=AUTOSTART_SOLO=true   # ソロ対局を自動開�
 
 | 対象 | 置き場所 | 権利者・条件 |
 |---|---|---|
-| 牌画像 | `assets/tiles/`(**リポジトリに同梱せず**、ビルド時に配布元から取得) | 麻雀豆腐(個人・商用利用可の無料素材、著作権は配布元に帰属。素材の頒布・転載は配布元の事前許諾が要るため同梱していない) |
+| 牌画像 | `assets/tiles/*.png`(麻雀豆腐編集部の許諾を得て同梱) | 麻雀豆腐(著作権は麻雀豆腐に帰属。同梱の許諾はこのリポジトリに置くことに対するもので、リポジトリ外での転載・再配布などは配布元の利用規約に従う) |
 | Mリーグ牌譜データ | リポジトリに同梱せず、アプリが実行時に取得 | konoui/m-league-game-db(MIT License) |
 | Mリーグ競技規定 | 参照のみ(コード・文書では条番号と要旨で参照し、逐語引用は開発ルール内の一文単位の数か所に留めている) | Mリーグ |
 | アプリアイコン | `assets/icon/` と各 OS のアイコン | AI 生成(Muse / Meta AI)、コンセプトは作者。著作物性は保証しないので、MIT の下でも第三者の類似利用を止める効力は期待しない |

@@ -1,8 +1,9 @@
 // 牌画像(麻雀豆腐)を配布元から取得して assets/tiles/ に配置する。
 //
-// 配布元の利用規約では素材の頒布・転載に事前許諾が要るため、PNG はリポジトリに
-// 同梱しない(2026-11-09 決定、docs/THIRD_PARTY_LICENSES.md)。ビルドする人が
-// このスクリプトで取得する。
+// 2026-11-09〜12-14 は PNG をリポジトリに同梱せず、ビルドする人がこのスクリプトで
+// 取得していた。2026-12-11 に麻雀豆腐編集部から同梱の許諾を得て、今は PNG を
+// リポジトリに置いている(assets/tiles/README.md、docs/THIRD_PARTY_LICENSES.md)。
+// このスクリプトは配布元から取り直す手段として残している(既存のファイルは上書き)。
 //
 //   fvm dart run tool/fetch_tiles.dart                 # ダウンロードして配置
 //   fvm dart run tool/fetch_tiles.dart path/to/x.zip   # 手元の zip から配置

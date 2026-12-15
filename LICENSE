@@ -24,5 +24,5 @@ SOFTWARE.
 
 第三者の素材・データは本ライセンスの対象外です(それぞれの配布元の条件に従います)。
 一覧と条件は docs/THIRD_PARTY_LICENSES.md を参照してください。
-- 牌画像 assets/tiles/ : 麻雀豆腐(https://majandofu.com/mahjong-images)。リポジトリには同梱せず、ビルド時に配布元から取得
+- 牌画像 assets/tiles/*.png : 麻雀豆腐(https://majandofu.com/mahjong-images)。著作権は麻雀豆腐に帰属。麻雀豆腐編集部の許諾(2026-12-11)を得て同梱
 - Mリーグ牌譜データ : konoui/m-league-game-db(MIT License, Copyright (c) 2025 konoui。リポジトリには同梱せず実行時に取得)
