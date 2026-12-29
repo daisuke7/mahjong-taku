@@ -1,7 +1,7 @@
 # 麻雀卓(mahjong_taku)
 
 スマホ用4人打ちリーチ麻雀(**Mリーグルール専用**)と、Mリーグ公式戦の牌譜ビューア。
-Flutter製、Android / iOS 対応、**横画面専用**。ブラウザ版(ひとりで打つ専用)もビルドできます(後述)。
+Flutter製、Android / iOS 対応、横画面・縦画面の両対応。ブラウザ版(ひとりで打つ専用)もビルドできます(後述)。
 
 <img src="docs/images/game-screen.png" alt="対戦画面(iPhone SE シミュレータ、東1局)" width="560">
 
@@ -98,7 +98,7 @@ Flutter製、Android / iOS 対応、**横画面専用**。ブラウザ版(ひと
 
 **配布**
 - アプリストアでは配布していない。各自でビルドして入れる前提(iOS は署名設定が必要)。
-- 横画面専用。
+- 横画面・縦画面の両対応(画面の縦横比で配置が切り替わる。手牌は横画面の方が大きい)。
 - ブラウザ版は「ひとりで打つ」専用。牌譜閲覧・手動記録・自分の牌譜の保存・通信対戦(部屋を作る/入る)は無い
   (ファイル保存と sqlite3 がブラウザで使えないため。中断・復帰とお気に入りは動く)。公開 URL での配信はしない。
 
@@ -145,33 +145,43 @@ Riverpod などの状態管理・DI パッケージは使っていません。�
 
 Flutterは **fvm経由** で使うこと(`.fvmrc` でバージョン固定済み。その版を使う)。
 
-### 開発環境(2026-11-09 時点)
+### 開発環境(2026-12-29 時点)
 
 | 項目 | 版 |
 |---|---|
-| Flutter | 3.47.9 stable(`.fvmrc`)、Dart 3.13.7 |
-| Dart SDK 制約 | `^3.12.2`(pubspec.yaml) |
-| 開発機 | macOS 26.7.2、Xcode 26.1 |
-| iOS | Deployment Target 15.0 |
+| Flutter | 3.50.4 stable(`.fvmrc`)、Dart 3.14.4 |
+| Dart SDK 制約 | `^3.14.0`(pubspec.yaml) |
+| 開発機 | macOS 26.7.5、Xcode 27.3 |
+| iOS | Deployment Target 15.0。プラグインは Swift Package Manager で組み込む(CocoaPods は使わない) |
+| Android のビルド | Gradle 9.5.0、Android Gradle Plugin 9.3.1、Kotlin 2.4.20、**JDK 25** |
 | Android | compileSdk / minSdk / targetSdk は Flutter の既定値(`flutter.*SdkVersion`) |
-| 動作確認端末 | iPhone 12 Pro(iOS 26.6.2)、iPhone SE 2(iOS 27.0.1)、Pixel 6(Android 16)、iOS シミュレータ iPhone SE 3 |
+| 動作確認端末 | iPhone 12 Pro(iOS 26.6.2)、iPhone SE 2(iOS 27.0.1)、iPhone Duo(iOS 27.3.1)、Pixel 6(Android 16)、iOS シミュレータ iPhone SE 3 |
 
 ### 主なパッケージ(pubspec.lock の解決版)
 
 | パッケージ | 版 | 用途 |
 |---|---|---|
-| bonsoir | 7.1.4 | mDNS(Bonjour)による部屋の公開・発見(Wi-Fi 経由) |
-| nearby_service | 0.2.1 | 近距離接続(iOS: Multipeer Connectivity / Android: Wi-Fi Direct) |
-| bluetooth_low_energy | 6.2.1 | BLE 接続(ホスト=ペリフェラル、参加者=セントラル) |
-| sqlite3 / sqlite3_flutter_libs | 2.9.4 / 0.5.42 | 牌譜 DB(SQLite)の読み出し |
-| archive | 4.0.9 | 牌譜 DB の zip 展開(牌画像の取り直しスクリプトでも使用) |
-| path_provider | 2.1.6 | DB・牌譜ファイルの置き場所 |
-| shared_preferences | 2.5.5 | 中断データ・お気に入り局・ゴースト試行の保存 |
-| wakelock_plus | 1.6.1 | 対局中の画面スリープ防止 |
-| url_launcher | 6.3.2 | 早見表からのリンク(クレジット等) |
+| bonsoir | 7.1.5 | mDNS(Bonjour)による部屋の公開・発見(Wi-Fi 経由) |
+| nearby_service | 0.2.1(fork) | 近距離接続(iOS: Multipeer Connectivity / Android: Wi-Fi Direct) |
+| bluetooth_low_energy | 6.2.1(Android の実装だけ fork) | BLE 接続(ホスト=ペリフェラル、参加者=セントラル) |
+| sqlite3 | 3.9.4 | 牌譜 DB(SQLite)の読み出し(SQLite 本体の同梱もこのパッケージが行う) |
+| material_ui | 1.14.0 | Material の部品(Flutter 本体から分かれたパッケージ) |
+| archive | 4.8.3 | 牌譜 DB の zip 展開(牌画像の取り直しスクリプトでも使用) |
+| path_provider | 2.1.7 | DB・牌譜ファイルの置き場所 |
+| shared_preferences | 2.5.6 | 中断データ・お気に入り局・ゴースト試行の保存 |
+| wakelock_plus | 1.8.0 | 対局中の画面スリープ防止 |
+| url_launcher | 6.3.3 | 早見表からのリンク(クレジット等) |
 | flutter_lints | 6.0.0 | 静的解析ルール(dev) |
 | fake_async | 1.3.3 | テスト(dev) |
 | flutter_launcher_icons | 0.14.4 | アプリアイコンの生成(dev) |
+
+次の 2 つは、本家が新しいビルド方式に未対応のため、修正した fork を使う(`pubspec.yaml` の `dependency_overrides`)。
+
+- [daisuke7/nearby_service](https://github.com/daisuke7/nearby_service)(BSD-3-Clause): Swift Package Manager と AGP の built-in Kotlin に対応
+- [daisuke7/bluetooth_low_energy](https://github.com/daisuke7/bluetooth_low_energy)(MIT): 本家の PR #166(built-in Kotlin 対応)を取り込んだもの
+
+Android のビルドには JDK 25 が要る(`android/gradle/gradle-daemon-jvm.properties` で指定)。`JAVA_HOME` が別の版でもよく、
+SDKMAN などで入れてあれば Gradle が自動で見つける(例: `sdk install java 25.0.5.1+2-tem`)。
 
 WebSocket(LAN 対戦)は `dart:io` の標準機能で、追加パッケージは使っていない。
 
@@ -220,7 +230,7 @@ fvm flutter run --dart-define=AUTOSTART_SOLO=true   # ソロ対局を自動開�
 
 ### プラットフォーム設定メモ
 
-- 横画面固定: `main.dart` の `SystemChrome` + Android `screenOrientation="sensorLandscape"` + iOS `UISupportedInterfaceOrientations`
+- 画面の向き: 固定しない。横長か縦長かは画面の縦横比で決め、配置を切り替える([docs/portrait-layout-design.md](docs/portrait-layout-design.md))
 - iOS 14+ のローカルネットワーク許可: `NSLocalNetworkUsageDescription` と `NSBonjourServices`(`_mahjongtaku._tcp`)を `Info.plist` に設定済み。初回のホスト/検索時にOSの許可ダイアログが出ます
 - iOS の Bluetooth 許可: `NSBluetoothAlwaysUsageDescription` を `Info.plist` に設定済み(BLE 接続の初回に許可ダイアログが出ます)
 - Android: `INTERNET` / `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` に加え、BLE 用に

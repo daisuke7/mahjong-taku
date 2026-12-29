@@ -644,9 +644,8 @@ class ReplaySession implements GameSession {
     final isTsumo = ev.type == 'tsumo';
     final from = isTsumo ? -1 : (_seatOf[ev.targetPlayerId] ?? -1);
     // ツモ和了の winning_tile は 't' プレフィックス付き(例 't3m')
-    final winTile = Tile.parse(
-      ev.winningTile!.replaceFirst(RegExp('^t'), ''),
-    ).single;
+    final winTile = Tile.parse(ev.winningTile!.replaceFirst(RegExp('^t'), ''))
+        .single;
     // 手の内: ツモならツモ牌が和了牌なので手牌+和了牌でそろう
     final hand = [..._ks.hands[seat], winTile]
       ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));

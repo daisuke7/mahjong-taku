@@ -173,5 +173,5 @@ void buildPaifuFixture(String path) {
   db.execute('INSERT INTO agari_yaku VALUES (?, 1, 2)', [agariId]);
   db.execute('INSERT INTO agari_yaku VALUES (?, 2, 3)', [agariId]);
 
-  db.dispose();
+  db.close();
 }

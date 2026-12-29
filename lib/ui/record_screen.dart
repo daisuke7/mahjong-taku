@@ -5,7 +5,7 @@
 /// 記録の意味論はすべて [RecordEngine] が持ち、この画面は操作を流し込むだけ。
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../engine/models.dart';
 import '../engine/yaku.dart';

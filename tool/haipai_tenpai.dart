@@ -33,7 +33,7 @@ void main(List<String> args) {
     }
   }
   print('配牌 $total 件 / アプリ判定テンパイ $tenpai 件 / 一致 $agree / 不一致 $disagree');
-  db.dispose();
+  db.close();
   // アプリの一覧(「局を探す」→「天和・地和チャンス」と同じ問い合わせ)
   final pdb = PaifuDb.open(args.first);
   for (final h in pdb.haipaiTenpais()) {

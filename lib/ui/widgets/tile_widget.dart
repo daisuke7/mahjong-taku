@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../engine/tile.dart';
@@ -254,9 +254,8 @@ class _TileWidgetState extends State<TileWidget> {
               ? [
                   // 現物: 青い発光を脈動させる
                   BoxShadow(
-                    color: const Color(
-                      0xFF29B6F6,
-                    ).withValues(alpha: 0.45 + t * 0.5),
+                    color: const Color(0xFF29B6F6)
+                        .withValues(alpha: 0.45 + t * 0.5),
                     blurRadius: width * 0.5,
                     spreadRadius: width * 0.12,
                   ),
@@ -265,9 +264,8 @@ class _TileWidgetState extends State<TileWidget> {
               ? [
                   // 最攻撃打牌: 赤い発光を脈動させる
                   BoxShadow(
-                    color: const Color(
-                      0xFFEF5350,
-                    ).withValues(alpha: 0.45 + t * 0.5),
+                    color: const Color(0xFFEF5350)
+                        .withValues(alpha: 0.45 + t * 0.5),
                     blurRadius: width * 0.5,
                     spreadRadius: width * 0.12,
                   ),
@@ -276,9 +274,8 @@ class _TileWidgetState extends State<TileWidget> {
               ? [
                   // リーチにだけは通る牌: 発光はかすかに
                   BoxShadow(
-                    color: const Color(
-                      0xFF29B6F6,
-                    ).withValues(alpha: 0.15 + t * 0.2),
+                    color: const Color(0xFF29B6F6)
+                        .withValues(alpha: 0.15 + t * 0.2),
                     blurRadius: width * 0.35,
                     spreadRadius: width * 0.05,
                   ),

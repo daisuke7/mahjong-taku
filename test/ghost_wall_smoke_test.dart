@@ -50,7 +50,7 @@ void main() {
       }
     } finally {
       db.close();
-      raw.dispose();
+      raw.close();
     }
     // 既知の欠損は「配牌欠落の反則局」のみ。それ以外の失敗は表記の
     // 取りこぼしなので落とす。
@@ -130,7 +130,7 @@ void main() {
       print('通し再生: ${gameIds.length} 試合 x 4 席 = $hands 局');
     } finally {
       db.close();
-      raw.dispose();
+      raw.close();
     }
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

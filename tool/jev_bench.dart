@@ -142,7 +142,7 @@ Future<void> _extract(
     ))
       r['id'] as int,
   ];
-  raw.dispose();
+  raw.close();
   ids.shuffle(Random(seed));
   final chosen = ids.take(games).toList()..sort();
   final db = PaifuDb.open(dbPath);

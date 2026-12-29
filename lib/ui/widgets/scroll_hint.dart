@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 縦スクロール可能な領域であることを示すヒント。
 /// builder に渡す ScrollController を SingleChildScrollView に接続すると、

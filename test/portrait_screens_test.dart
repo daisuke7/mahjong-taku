@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/record/record_engine.dart';
 import 'package:mahjong_taku/ui/home_screen.dart';
@@ -32,9 +32,8 @@ Future<void> pumpAt(
       theme: ThemeData.dark(),
       home: home,
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
     ),

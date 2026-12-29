@@ -35,7 +35,7 @@ void main() {
     db.execute(
       'ALTER TABLE kyoku RENAME COLUMN oya_player_id TO parent_player_id',
     );
-    db.dispose();
+    db.close();
     final problems = PaifuDb.schemaProblemsAt(path);
     expect(problems, contains('agari_yaku'));
     expect(problems, contains('kyoku.oya_player_id'));
@@ -56,7 +56,7 @@ void main() {
       'agari_tile TEXT, agari_waiting_type TEXT, fu INTEGER, han INTEGER, '
       'is_called INTEGER, is_menzen INTEGER, is_yakuman INTEGER, description TEXT)',
     );
-    db.dispose();
+    db.close();
     expect(
       PaifuDb.schemaProblemsAt(path),
       isNot(contains('agari_event.revenue_points')),

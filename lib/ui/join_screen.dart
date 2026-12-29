@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../net/client.dart';
 import '../net/discovery.dart';
@@ -224,16 +224,14 @@ class _JoinScreenState extends State<JoinScreen> {
             _lobby = null;
             _spectateState = null;
           });
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(reason)));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(reason)));
         }),
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('接続できませんでした')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('接続できませんでした')));
       }
     } finally {
       if (mounted) setState(() => _connecting = false);
@@ -305,9 +303,8 @@ class _JoinScreenState extends State<JoinScreen> {
   void _connectManual() {
     final parsed = parseHostPort(_ipController.text);
     if (parsed == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('IPアドレスの形式が正しくありません')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('IPアドレスの形式が正しくありません')));
       return;
     }
     // 復帰待ち中のIP直接入力は、中断時の名前で合流する

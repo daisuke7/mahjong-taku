@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../paifu/paifu_store.dart';
 import '../paifu/paifu_update_check.dart';

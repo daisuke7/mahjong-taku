@@ -276,24 +276,22 @@ class _GhostScript {
 /// 記録どおりの手番操作を返す直前に呼ばれる観測フック(ベンチマーク用)。
 /// [view] はその席の最新ビュー、[scripted] は記録の操作、[cpu] は同じビューを
 /// 見ている CPU エージェント(同じプロンプトに対する CPU の判断を取れる)。
-typedef ScriptedTurnHook =
-    Future<void> Function(
-      int seat,
-      TurnPrompt prompt,
-      GameView? view,
-      TurnAction scripted,
-      CpuAgent cpu,
-    );
+typedef ScriptedTurnHook = Future<void> Function(
+  int seat,
+  TurnPrompt prompt,
+  GameView? view,
+  TurnAction scripted,
+  CpuAgent cpu,
+);
 
 /// 記録どおりの反応(見送り含む)を返す直前に呼ばれる観測フック(ベンチマーク用)
-typedef ScriptedReactHook =
-    Future<void> Function(
-      int seat,
-      ReactPrompt prompt,
-      GameView? view,
-      ReactAction scripted,
-      CpuAgent cpu,
-    );
+typedef ScriptedReactHook = Future<void> Function(
+  int seat,
+  ReactPrompt prompt,
+  GameView? view,
+  ReactAction scripted,
+  CpuAgent cpu,
+);
 
 class _ScriptedAgent implements PlayerAgent {
   final int seat;

@@ -58,7 +58,7 @@ class PaifuDb implements PaifuDbApi {
       try {
         return schemaProblems(db);
       } finally {
-        db.dispose();
+        db.close();
       }
     } catch (e) {
       return ['(開けない: $e)'];
@@ -66,7 +66,7 @@ class PaifuDb implements PaifuDbApi {
   }
 
   @override
-  void close() => _db.dispose();
+  void close() => _db.close();
 
   /// 記録されている最終試合日(牌譜バージョン表示用)
   @override

@@ -52,9 +52,8 @@ class WsLink implements ByteLink {
 
   /// クライアント側: ホストのWebSocketサーバーへ接続して通信路を返す
   static Future<MessageChannel> connect(String host, int port) async {
-    final ws = await WebSocket.connect(
-      'ws://$host:$port',
-    ).timeout(const Duration(seconds: 8));
+    final ws = await WebSocket.connect('ws://$host:$port')
+        .timeout(const Duration(seconds: 8));
     return FramedChannel(WsLink(ws));
   }
 

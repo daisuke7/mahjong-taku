@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// ホームと牌譜メニューに並べる大きなボタン(アイコン+見出し+説明文)。
 ///

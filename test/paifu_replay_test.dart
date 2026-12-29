@@ -389,7 +389,7 @@ void main() {
         pid,
       ]);
     }
-    raw.dispose();
+    raw.close();
 
     final session = ReplaySession(
       db: PaifuDb.open(foulPath),
@@ -740,7 +740,7 @@ void main() {
       "INSERT INTO agari_event VALUES (965, 103, 104, 3900, 3900, '2p', 'ron', "
       "40, 2, 0, 1, 0, 'x')",
     );
-    raw.dispose();
+    raw.close();
     final db = PaifuDb.open(path2);
     try {
       final list = db.missedRonAgaris();
@@ -784,7 +784,7 @@ void main() {
       "INSERT INTO agari_event VALUES (971, 102, 104, 8000, 8000, '1m', 'ron', "
       "40, 3, 0, 1, 0, 'x')",
     );
-    raw.dispose();
+    raw.close();
     var db = PaifuDb.open(path2);
     try {
       final list = db.zeninShugoFinals();
@@ -825,7 +825,7 @@ void main() {
     raw2.execute(
       "INSERT INTO event (id, kyoku_id, type, event_order) VALUES (981, 3, 'ryukyoku', 1)",
     );
-    raw2.dispose();
+    raw2.close();
     db = PaifuDb.open(path2);
     try {
       expect(db.zeninShugoFinals(), isEmpty);
@@ -837,7 +837,7 @@ void main() {
     raw3.execute(
       'UPDATE kyoku_player_result SET score = 29000 WHERE kyoku_id = 2 AND player_id = 102',
     );
-    raw3.dispose();
+    raw3.close();
     db = PaifuDb.open(path2);
     try {
       final z = db.zeninShugoFinals().single;
@@ -869,7 +869,7 @@ void main() {
     raw.execute(
       'UPDATE haipai_event SET is_chiho_possible = 1 WHERE actor_player_id = 102',
     );
-    raw.dispose();
+    raw.close();
     final db = PaifuDb.open(path2);
     try {
       final list = db.haipaiTenpais();
@@ -921,7 +921,7 @@ void main() {
       "INSERT INTO agari_event VALUES (903, 103, 102, 10300, 6400, '8p', 'ron', "
       "40, 5, 0, 1, 0, 'x')",
     );
-    raw.dispose();
+    raw.close();
     final db = PaifuDb.open(path2);
     try {
       final list = db.failedRiichis();
@@ -1135,7 +1135,7 @@ void main() {
       "40, 2, 0, 1, 0, 'x')",
     );
     raw.execute('INSERT INTO agari_yaku VALUES (994, 3, 1)');
-    raw.dispose();
+    raw.close();
 
     final db = PaifuDb.open(path2);
     try {

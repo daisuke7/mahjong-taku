@@ -1,16 +1,18 @@
 name: mahjong_taku
-description: "Mリーグルール専用の4人打ちリーチ麻雀(Wi-Fi・近距離・BLE で通信対戦)と Mリーグ牌譜ビューア(横画面専用)"
+description: "Mリーグルール専用の4人打ちリーチ麻雀(Wi-Fi・近距離・BLE で通信対戦)と Mリーグ牌譜ビューア(横画面・縦画面の両対応)"
 publish_to: 'none'
 
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.12.2
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
+  # Material の部品(3.50 で flutter 本体の material.dart が非推奨になり、別パッケージへ移行)
+  material_ui: ^1.14.0
   # mDNS/Bonjourによる同一LAN内の部屋発見(iOS/Android両対応)
   bonsoir: ^7.1.4
   # 共通Wi-Fiなしの近距離P2P(iOS同士=Multipeer / Android同士=Wi-Fi Direct)
@@ -22,13 +24,26 @@ dependencies:
   # 外部リンク(素材サイト・公式サイト)を開く
   url_launcher: ^6.3.0
   # Mリーグ牌譜DB(konoui/m-league-game-db)の読み込み
-  sqlite3: ^2.4.0
-  sqlite3_flutter_libs: ^0.5.24
+  # (3.x は SQLite 本体の同梱も兼ねる。sqlite3_flutter_libs は不要になった)
+  sqlite3: ^3.9.4
   # 牌譜DB(zip)の展開
   archive: ^4.0.0
   # 牌譜DBの保存先ディレクトリ
   path_provider: ^2.1.0
   bluetooth_low_energy: ^6.2.1
+
+# 本家が未対応のため、修正した fork を使う(SPM・built-in Kotlin 対応)。
+# コミット番号で固定する。fork 側でこのコミットを消さない(force push・リポジトリ削除をしない)。
+dependency_overrides:
+  nearby_service:
+    git:
+      url: https://github.com/daisuke7/nearby_service.git
+      ref: a661f9e17aea7fb30804d23daa9f2b583f3a12f3
+  bluetooth_low_energy_android:
+    git:
+      url: https://github.com/daisuke7/bluetooth_low_energy.git
+      ref: 1e06f82dcd8eae9f990b7f10fbf555570c16b8d9
+      path: bluetooth_low_energy_android
 
 dev_dependencies:
   flutter_test:

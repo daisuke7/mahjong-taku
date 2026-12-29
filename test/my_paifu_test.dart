@@ -219,9 +219,8 @@ void main() {
 
       final end = source.kyokuEndScores(k.id);
       // リーチ供託ぶんを除けば収支は繋がる(局をまたぐ供託は end に現れる)
-      final sticksDelta = [
-        for (var i = 0; i < 4; i++) end[i]! - prevScores[i],
-      ].reduce((a, b) => a + b);
+      final sticksDelta = [for (var i = 0; i < 4; i++) end[i]! - prevScores[i]]
+          .reduce((a, b) => a + b);
       expect(sticksDelta % 1000, 0, reason: '${k.round} の収支が1000点単位でない');
 
       // ゴーストモードの山再構成(完全情報なので必ず成功する)

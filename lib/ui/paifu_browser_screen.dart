@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../engine/display_text.dart';
 import '../engine/tile.dart';
@@ -446,9 +446,8 @@ class _GamePickScreenState extends State<_GamePickScreen> {
         for (final g in games)
           _PickTile(
             label: g.label(showTable: showTable),
-            subtitle: [
-              for (final p in widget.db.gamePlayers(g.id)) p.name,
-            ].join(' / '),
+            subtitle: [for (final p in widget.db.gamePlayers(g.id)) p.name]
+                .join(' / '),
             starred: FavoriteStore.gameIds.contains(g.mLeagueGameId),
             onTap: () => _push(
               _PlayerPickScreen(

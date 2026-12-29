@@ -97,6 +97,44 @@ void main() {
       expect(tableLayoutOf(const Size(330, 900)).tooNarrow, isTrue);
     });
 
+    group('右に大きな余白がある縦長(Duo 外側: 466x678、右の余白 84)', () {
+      const size = Size(382, 678);
+      final lay = tableLayoutOf(size, rightInset: 84);
+
+      test('手牌の列を左端から離し、右の余白まで伸ばす', () {
+        expect(lay.handUsesRightInset, isTrue);
+        expect(lay.handLeft, 28);
+        // 余白 84 のうち右端 12 を残して使う
+        expect(lay.handRight, 12 - 84);
+        expect(lay.tooNarrow, isFalse);
+        // 伸ばさない場合(24.6)より大きい
+        expect(lay.handW, greaterThan(27));
+        expect(lay.handW, greaterThan(tableLayoutOf(size).handW));
+        // 手牌の列(約 15.1 牌ぶん)が、伸ばした範囲に収まる
+        expect(lay.handW * 15.2, lessThanOrEqualTo(466 - 28 - 12));
+      });
+
+      test('卓は余白の内側のまま、縦にも収まる', () {
+        expect(lay.tableRect.right, lessThanOrEqualTo(382));
+        expect(
+          lay.tableRect.bottom + lay.stripH + lay.handH + 8 + lay.handBottom,
+          lessThanOrEqualTo(678 + 1e-9),
+        );
+      });
+
+      test('余白が小さい・横長・手牌なしでは伸ばさない', () {
+        for (final other in [
+          tableLayoutOf(size, rightInset: 39),
+          tableLayoutOf(const Size(800, 390), rightInset: 59),
+          tableLayoutOf(size, rightInset: 84, hasHand: false),
+        ]) {
+          expect(other.handUsesRightInset, isFalse);
+          expect(other.handLeft, 0);
+          expect(other.handRight, 0);
+        }
+      });
+    });
+
     test('手牌を置かない画面(読みクイズ)は狭すぎる判定をしない', () {
       final lay = tableLayoutOf(
         const Size(330, 900),

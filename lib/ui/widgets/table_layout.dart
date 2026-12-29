@@ -44,6 +44,11 @@ class TableLayout {
   /// 上下中央に置くための余白(手牌を画面下端に貼り付けない)。横長では 0。
   final double handBottom;
 
+  /// 手牌の列を置く範囲の、描画領域の左端・右端からの距離。[handRight] が負なら
+  /// 右の安全領域の余白へはみ出して置く(iPhone Duo の外側画面)。通常はどちらも 0。
+  final double handLeft;
+  final double handRight;
+
   const TableLayout({
     required this.orientation,
     required this.riverW,
@@ -53,7 +58,12 @@ class TableLayout {
     required this.stripH,
     required this.tooNarrow,
     this.handBottom = 0,
+    this.handLeft = 0,
+    this.handRight = 0,
   });
+
+  /// 手牌の列を、右の安全領域の余白まで伸ばしているか。
+  bool get handUsesRightInset => handRight < 0;
 
   bool get isPortrait => orientation == TableOrientation.portrait;
 
@@ -77,8 +87,20 @@ const double portraitCenterUnits = 8.4;
 /// 約 15.1 牌ぶん。横長(16.2)より余白を詰める。
 const double portraitHandUnits = 15.5;
 
+/// 縦長で右の安全領域の余白がこの幅以上なら、手牌の列だけをその余白まで伸ばす。
+/// iPhone Duo の外側画面(466×678pt、右の余白 約 84pt)のための構成。
+const double minUsableRightInset = 40;
+
+/// 上の構成で、手牌の列の左に空ける幅。Duo は左端(ヒンジ側)の本体の縁に指が
+/// 当たり、端の牌を押せない(2026-12-29 実機で確認)。
+const double edgeHandLeft = 28;
+
+/// 上の構成で、手牌の列と画面の右端の間に空ける幅。
+const double edgeHandRight = 12;
+
 /// [size](安全領域を除いた描画領域)から卓の寸法を決める。
 ///
+/// - [rightInset]: [size] の右外にある安全領域の余白の幅。
 /// - [topBand]: 縦長で卓の上に確保する帯(閉じる・成績表などのボタン)の高さ。
 /// - [bottomBand]: 手牌とは別に、画面下端に確保する帯の高さ(読みクイズの解答バーなど)。
 /// - [hasHand]: 自分の手牌を下端に置くか。
@@ -89,6 +111,7 @@ TableLayout tableLayoutOf(
   double topBand = 48,
   double bottomBand = 0,
   bool hasHand = true,
+  double rightInset = 0,
 }) {
   final w = size.width;
   final h = size.height;
@@ -105,7 +128,10 @@ TableLayout tableLayoutOf(
     );
   }
 
-  final handW = hasHand ? w / portraitHandUnits : 0.0;
+  final extendHand = hasHand && rightInset >= minUsableRightInset;
+  final handLeft = extendHand ? edgeHandLeft : 0.0;
+  final handRight = extendHand ? edgeHandRight - rightInset : 0.0;
+  final handW = hasHand ? (w - handLeft - handRight) / portraitHandUnits : 0.0;
   final handBlock = hasHand ? handW * TileWidget.aspect + 8 : 0.0;
   // 帯は「操作ボタン(高さ約 44)」と「自分の副露(加槓は横向き 2 枚重ね)」の高い方。
   // 副露の大きさは河の牌幅に依存するので、仮の一辺で一度求めてから決め直す。
@@ -131,5 +157,7 @@ TableLayout tableLayoutOf(
     stripH: strip,
     tooNarrow: hasHand && handW < minHandTileWidth,
     handBottom: hasHand ? slack / 2 : 0,
+    handLeft: handLeft,
+    handRight: handRight,
   );
 }

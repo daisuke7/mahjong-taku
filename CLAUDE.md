@@ -1,6 +1,6 @@
 # 麻雀卓 開発ルール
 
-Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面)。対戦(GameEngine)・
+Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面の両対応)。対戦(GameEngine)・
 牌譜ビューア(ReplaySession)・手動牌譜記録(RecordEngine)の3系統がある。
 
 ## 1. Mリーグルール絶対
