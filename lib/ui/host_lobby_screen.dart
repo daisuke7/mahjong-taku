@@ -40,9 +40,6 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   bool _starting = false;
   bool _gameStarted = false;
 
-  /// 通常ロビー表示中に見つかった、復帰可能な中断対局
-  SuspendedHostGame? _saved;
-
   /// ホストは席に着かず観戦する(ギャラリー)
   bool _asGallery = false;
 
@@ -55,12 +52,6 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   void initState() {
     super.initState();
     _boot();
-    if (!_isResume) {
-      // 中断した対局があれば復帰ボタンを出す
-      SuspendStore.loadHost().then((saved) {
-        if (mounted && saved != null) setState(() => _saved = saved);
-      });
-    }
   }
 
   Future<void> _boot() async {
@@ -124,9 +115,8 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   }
 
   /// 通常ロビーから中断対局の復帰ロビーへ切り替える
-  Future<void> _switchToResume() async {
-    final saved = _saved;
-    if (saved == null || _starting) return;
+  Future<void> _switchToResume(SuspendedHostGame saved) async {
+    if (_starting) return;
     setState(() => _starting = true);
     // 待ち受けは端末に 1 つ。この部屋を閉じ終えてから復帰ロビーを開く
     try {
@@ -170,16 +160,6 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
     );
   }
 
-  /// 通常ロビーに出す「中断した対局があります」バナー
-  Widget _resumeBanner() => ResumeBanner(
-    saved: _saved!,
-    onResume: _switchToResume,
-    onDiscard: () async {
-      await SuspendStore.clearHost();
-      if (mounted) setState(() => _saved = null);
-    },
-  );
-
   @override
   Widget build(BuildContext context) {
     final lobby = _lobby;
@@ -213,7 +193,7 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // 中断した対局があれば復帰への切り替えを出す
-                      if (!_isResume && _saved != null) _resumeBanner(),
+                      if (!_isResume) ResumeBanner(onResume: _switchToResume),
                       Text(
                         _isResume
                             ? 'メンバーの合流を待っています'

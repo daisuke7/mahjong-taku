@@ -251,6 +251,41 @@ bool ankanKeepsComposition(List<int> handBefore, int kind, List<int> waits) {
   return true;
 }
 
+/// リーチ後に [kind] を暗槓できるか。次の3条件をすべて満たす場合のみ:
+/// ツモ牌での暗槓・待ちが変わらない・面子構成が変わらない([ankanKeepsComposition])。
+///
+/// - [counts] ツモ牌を含む手の内のカウント([kind] を4枚含む)
+/// - [waits] ツモる前の待ち
+bool riichiAnkanAllowed({
+  required List<int> counts,
+  required List<int> meldCounts,
+  required int meldCount,
+  required int kind,
+  required int drawnKind,
+  required List<int> waits,
+}) {
+  if (kind != drawnKind) return false; // 送り槓
+  final newWaits = calcLiveWaits(
+    List<int>.from(counts)..[kind] -= 4,
+    // 槓した4枚は副露側へ移る。waits と同じ基準で比較する。
+    List<int>.from(meldCounts)..[kind] += 4,
+    meldCount: meldCount + 1,
+  );
+  if (newWaits.toString() != waits.toString()) return false;
+  // ツモ牌を除いた聴牌手で見る
+  return ankanKeepsComposition(
+    List<int>.from(counts)..[kind] -= 1,
+    kind,
+    waits,
+  );
+}
+
+/// 捨て牌フリテン(待ちのどれかを自分で切っている)。[discards] は鳴かれた牌も含める。
+bool isDiscardFuriten(List<int> waits, Iterable<int> discards) {
+  final cut = discards.map(Tile.normalize).toSet();
+  return waits.any(cut.contains);
+}
+
 /// 3n+2枚の手から1枚切ったときの最良シャンテン数(CPU の押し引き・鳴き判断と
 /// ベンチマークの特徴量が共有する)。[forbidden] は切れない牌種(喰い替え)
 int bestShantenAfterDiscard(

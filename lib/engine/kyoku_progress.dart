@@ -9,6 +9,16 @@ const mleagueRounds = 2;
 /// 局 [roundWind](0=東場)・[kyokuNum](1〜4)・積み場 [honba]。
 typedef KyokuPosition = ({int roundWind, int kyokuNum, int honba});
 
+/// 牌譜DBの局の表記('2z3' = 南3局)。逆変換は [parseRound]。
+String roundNotation(int roundWind, int kyokuNum) =>
+    '${roundWind + 1}z$kyokuNum';
+
+/// 牌譜DBの局の表記を読む([roundNotation] の逆)
+({int roundWind, int kyokuNum}) parseRound(String round) => (
+  roundWind: int.parse(round.substring(0, 1)) - 1,
+  kyokuNum: int.parse(round.substring(2)),
+);
+
 /// 連荘か。和了があれば親の和了、流局なら親の聴牌。
 /// [winners] が空なら流局とみなす。
 bool dealerContinuesAfter({

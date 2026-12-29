@@ -17,4 +17,9 @@ class Features {
   /// 通信対戦(部屋を作る/部屋に入る)。Web はホスト不可(HttpServer が無い)、
   /// 参加は Web 用 WebSocket トランスポート未実装のため不可。
   static const bool netPlay = !kIsWeb;
+
+  /// アプリの一言説明(ホーム画面と早見表の「このアプリについて」)
+  static const String tagline = netPlay
+      ? 'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)'
+      : 'ブラウザ版: CPU3人と打つ四人打ちリーチ麻雀(Mリーグルール)';
 }

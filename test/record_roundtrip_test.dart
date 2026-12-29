@@ -8,7 +8,7 @@ import 'package:mahjong_taku/paifu/replay_session.dart';
 import 'package:mahjong_taku/record/rec_paifu_store.dart';
 import 'package:mahjong_taku/record/record_engine.dart';
 
-import 'helpers.dart' show t, tiles, waitUntil;
+import 'helpers.dart' show recordToExhaustion, t, tiles, waitUntil;
 
 /// 手動牌譜記録のラウンドトリップ:
 /// RecordEngine で記録 → RecPaifuStore(JSON) → MyPaifuSource →
@@ -53,6 +53,7 @@ void main() {
     eng.discard(t('8s'));
     eng.chi(tiles('67s')); // 席0がチー
     eng.discard(t('1z'));
+    recordToExhaustion(eng);
     eng.ryukyoku([1], revealedHands: {1: tiles('234m567m345p66s77z')});
     eng.nextKyoku();
 

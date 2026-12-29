@@ -44,6 +44,26 @@ void main() {
     );
   });
 
+  test('paoMarks: 四槓子は、4つ目のカンを大明槓させたときだけ包', () {
+    Meld kan(MeldType type, String s) => Meld(
+      type: type,
+      tiles: tiles(s),
+      fromSeat: type == MeldType.ankan ? -1 : 0,
+      calledTile: tiles(s)[0],
+    );
+    bool pao(List<Meld> melds) =>
+        paoMarks(melds, Tile.normalize(melds.last.tiles[0])).suukantsu;
+    final three = [
+      kan(MeldType.ankan, '1111m'),
+      kan(MeldType.minkan, '2222p'),
+      kan(MeldType.kakan, '3333s'),
+    ];
+    expect(pao([...three, kan(MeldType.minkan, '9999m')]), isTrue);
+    expect(pao(three.sublist(0, 2)), isFalse);
+    expect(pao([...three, kan(MeldType.ankan, '9999m')]), isFalse);
+    expect(pao([...three, kan(MeldType.kakan, '9999m')]), isFalse);
+  });
+
   test('winPayout: 通常のツモ・ロン(供託・本場込み)', () {
     // 満貫クラスの WinScore を直接与える(30符5飜相当)
     const score = WinScore(
@@ -117,6 +137,49 @@ void main() {
       paoCount: 1,
     );
     expect(selfPao.changes, [48000, -48000, 0, 0]);
+  });
+
+  test('winPayout: 包のロンでも、積み場は鳴かせた者が負担する(第8章 第1条-2)', () {
+    const yakuman = WinScore(
+      yaku: [YakuItem('大三元', 0)],
+      han: 0,
+      fu: 0,
+      yakuman: 1,
+    );
+    final ron = winPayout(
+      score: yakuman,
+      seat: 1,
+      dealer: 0,
+      fromSeat: 2,
+      honba: 2,
+      riichiSticks: 1,
+      paoSeat: 3,
+      paoCount: 1,
+    );
+    expect(ron.changes, [0, 33600, -16000, -16600]);
+    expect(ron.declared, 32600);
+  });
+
+  test('winPayout: 責任払いの名称は、役満の倍数を残して印を付ける', () {
+    String label({required int yakuman, int? from, int pao = 3}) => winPayout(
+      score: WinScore(
+        yaku: const [YakuItem('大三元', 0)],
+        han: 0,
+        fu: 0,
+        yakuman: yakuman,
+      ),
+      seat: 1,
+      dealer: 0,
+      fromSeat: from,
+      honba: 0,
+      riichiSticks: 0,
+      paoSeat: pao,
+      paoCount: 1,
+    ).label;
+    expect(label(yakuman: 1), '役満(責任払い)');
+    expect(label(yakuman: 2), '2倍役満(責任払い)');
+    expect(label(yakuman: 1, from: 2), '役満(責任払い)');
+    expect(label(yakuman: 1, from: 3), '役満'); // 包と放銃者が同じなら通常の放銃
   });
 
   test('buildWinContext: 海底×嶺上の排他・天和/地和・自風', () {

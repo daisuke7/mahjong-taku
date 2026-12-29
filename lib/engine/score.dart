@@ -55,6 +55,9 @@ String limitLabelOf(int base) => switch (base) {
   _ => '',
 };
 
+/// 役満の名称(「役満」「2倍役満」)
+String yakumanLabel(int count) => count > 1 ? '$count倍役満' : '役満';
+
 /// (翻, 符, ツモ/ロン) が和了形として存在しうるか(点数表と同じ除外)。
 /// - 20符はロンでは無い(平和ツモ限定)。平和1翻+門前ツモ1翻で必ず2翻以上。
 /// - 25符は七対子(2翻)のみ。ツモは門前ツモが付くので必ず3翻以上。
@@ -62,6 +65,37 @@ bool isValidHanFu({required int han, required int fu, required bool isTsumo}) {
   if (fu == 20) return isTsumo && han >= 2;
   if (fu == 25) return han >= (isTsumo ? 3 : 2);
   return han >= 1;
+}
+
+/// 本場・供託を除いた支払いが、点数表にある額か(手で入力した点数の確認に使う)。
+/// ロンは [ron]、親のツモは [child](全員の支払い)、子のツモは [child] と [dealer]。
+bool isScoreTablePayment({
+  required bool isDealer,
+  required bool isTsumo,
+  int? ron,
+  int? child,
+  int? dealer,
+}) {
+  final bases = <int>{
+    for (var fu = 20; fu <= 110; fu += fu == 20 || fu == 25 ? 5 : 10)
+      for (var han = 1; han <= 4; han++)
+        if (isValidHanFu(han: han, fu: fu, isTsumo: isTsumo))
+          basePointsOf(han, fu),
+    for (final han in const [5, 6, 8, 11]) basePointsOf(han, 30),
+    for (var n = 1; n <= 6; n++) 8000 * n, // 役満の複合
+  };
+  return bases.any((base) {
+    final pay = paymentFromBase(
+      base: base,
+      isDealer: isDealer,
+      isTsumo: isTsumo,
+      honba: 0,
+      riichiSticks: 0,
+    );
+    if (!isTsumo) return pay.ron == ron;
+    return pay.tsumoNonDealer == child &&
+        (isDealer || pay.tsumoDealer == dealer);
+  });
 }
 
 /// 持ち点の降順に席を並べる。同点は起家(席0)に近い方が上位
@@ -75,6 +109,9 @@ List<int> rankSeatsByScore(List<int> scores) =>
 
 /// Mリーグの開始時の持ち点
 const mleagueStartScore = 25000;
+
+/// 4人の持ち点と供託の合計(点棒は増減しないので、どの局でもこの値になる)
+const mleagueTotalScore = mleagueStartScore * 4;
 
 /// Mリーグ順位点(オカ込み): 1位+50 / 2位+10 / 3位▲10 / 4位▲30 (千点単位)
 const mleagueRankBonus = [50000, 10000, -10000, -30000];
@@ -203,8 +240,7 @@ List<int> splitRankBonus({
 /// 基本点と名称
 (int, String) _basePoints(WinScore score) {
   if (score.yakuman > 0) {
-    final label = score.yakuman > 1 ? '${score.yakuman}倍役満' : '役満';
-    return (8000 * score.yakuman, label);
+    return (8000 * score.yakuman, yakumanLabel(score.yakuman));
   }
   final base = basePointsOf(score.han, score.fu);
   return (base, limitLabelOf(base));

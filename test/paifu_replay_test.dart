@@ -154,10 +154,11 @@ void main() {
     expect(win.winTile, tiles('2z')[0]);
     expect(win.hand.length, 14);
     expect(win.score.yaku.map((y) => y.name), contains('ダブ東'));
-    expect(win.points, 12000);
+    expect(win.points, 11000, reason: '供託のリーチ棒1本を除く(対戦の結果表示と同じ)');
     expect(win.label, '満貫');
     expect(result.scores, [37000, 20000, 21000, 22000]);
-    expect(result.scoreChanges, [12000, -5000, -4000, -3000]);
+    // B のリーチ棒は局中に出しているので、増減には含まない
+    expect(result.scoreChanges, [12000, -4000, -4000, -3000]);
     expect(result.dealerContinues, isTrue, reason: '親のアガリ');
 
     // 試合終了: 最終順位と最終ポイント
@@ -656,9 +657,9 @@ void main() {
     session.sendTurn(const TurnAction.tsumo());
     await waitUntil(() => session.ghostCompare != null);
 
-    // 実際の結果はDB記録から(A ツモ 12000点、A +12000)
+    // 実際の結果はDB記録から(和了点は供託を除く。A の増減は供託込み)
     final c = session.ghostCompare!;
-    expect(c.actualText, 'A ツモ 12000点');
+    expect(c.actualText, 'A ツモ 11000点');
     expect(c.actualDelta, 12000);
     expect(c.youName, 'A');
     // 今回の結果はエンジン計算(記録どおり打ったのでAの和了)
@@ -884,7 +885,7 @@ void main() {
       expect(a.hand, '123m456p789s1122z');
       expect(a.firstTile, '5z');
       expect(a.firstActionLabel, 'ツモ切り(ダマ)');
-      expect(a.resultLabel, 'ツモ 12000点');
+      expect(a.resultLabel, 'ツモ 11000点');
       final b = list.firstWhere((h) => h.playerId == 102);
       expect(b.isDealer, isFalse);
       expect(b.chanceLabel, '地和チャンス');
@@ -935,7 +936,7 @@ void main() {
       expect(fr.riichiPlayerId, 102);
       expect(fr.declTile, '8p');
       expect(fr.winnerName, 'C');
-      expect(fr.points, 10300);
+      expect(fr.points, 9300);
       // 再生の開始局・視点の導出(ビューアの一覧と同じ計算)
       expect(db.kyokus(1).indexWhere((k) => k.id == fr.kyokuId), 1);
       expect(db.gamePlayers(1).indexWhere((p) => p.id == fr.riichiPlayerId), 1);

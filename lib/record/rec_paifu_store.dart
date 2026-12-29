@@ -44,7 +44,8 @@ class RecPaifuStore {
         jsonEncode(
           stampOwnPaifuFormat({
             'id': id,
-            'date': ownPaifuDate(DateTime.now()),
+            // 日付をまたいで書き直しても、記録を始めた日のまま
+            'date': ownPaifuDateOfId(id) ?? ownPaifuDate(DateTime.now()),
             ...game,
           }),
         ),

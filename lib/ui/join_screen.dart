@@ -266,11 +266,8 @@ class _JoinScreenState extends State<JoinScreen> {
           if (!mounted || !identical(session, _session)) return;
           if (watch == null) {
             // 選ばずに閉じた → 観戦をやめる
-            await session.dispose();
-            setState(() {
-              _session = null;
-              _spectateState = null;
-            });
+            _leaveLobby(session);
+            _searchAgain(const Duration(seconds: 2));
             return;
           }
           session.chooseSpectate(watch);

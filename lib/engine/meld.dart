@@ -14,13 +14,13 @@ List<int> meldTilesOf(Iterable<Meld> melds) => [
 class Meld {
   final MeldType type;
 
-  /// 構成牌種(チーは昇順3枚、ポン3枚、カン4枚)
+  /// 構成牌(チーは昇順3枚、ポン3枚、カン4枚)。加槓は元のポン3枚の後ろに加えた牌
   final List<int> tiles;
 
   /// 鳴いた相手の席(絶対席 0..3)。暗槓は -1
   final int fromSeat;
 
-  /// 鳴いた牌(暗槓は tiles[0])
+  /// 鳴いた牌(暗槓は鳴いた牌が無いので tiles[0] を入れておくだけ)
   final int calledTile;
 
   const Meld({
@@ -40,6 +40,12 @@ class Meld {
 
   /// 面子として見たときに暗刻扱いか
   bool get countsAsClosedTriplet => type == MeldType.ankan;
+
+  /// 加槓で加えた牌(加槓のときだけ使う)
+  int get addedTile => tiles.last;
+
+  /// 加槓なら、加える前のポンの3枚
+  List<int> get ponTiles => tiles.sublist(0, 3);
 
   bool get isRun => type == MeldType.chi;
 

@@ -10,6 +10,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'suspend.dart';
@@ -25,6 +26,9 @@ class SuspendStore {
 
   // ---------------- ホスト ----------------
 
+  /// ホストの復帰情報を保存・破棄するたびに増える(表示中の帯を読み直すため)
+  static final ValueNotifier<int> hostRevision = ValueNotifier(0);
+
   static Future<void> saveHost(SuspendedHostGame game) async {
     final json = game.toJson();
     // 保存時のみ、牌の表現をMリーグ牌譜DB表記へ変換する(内部表現は不変)
@@ -33,6 +37,7 @@ class SuspendStore {
     );
     // 現状は1セットのみ保持(新しい中断で置き換える)
     await _writeList(_hostKey, [json]);
+    hostRevision.value++;
   }
 
   /// 保存されている全ホスト復帰データ(新しい順)
@@ -61,6 +66,7 @@ class SuspendStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_hostKey);
     await prefs.remove(_legacyHostKey);
+    hostRevision.value++;
   }
 
   // ---------------- ゲスト ----------------

@@ -2,19 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 import 'package:mahjong_taku/record/record_engine.dart';
 
-import 'helpers.dart' show t, tiles;
+import 'helpers.dart' show recordToExhaustion, t, tiles;
 
 RecordEngine makeEngine() => RecordEngine(names: ['東家', '南家', '西家', '北家']);
 
 void main() {
   test('ドラ牌そのもの→表示牌の逆変換', () {
-    expect(indicatorFromDora(t('6m')), t('5m'));
-    expect(indicatorFromDora(t('1p')), t('9p'));
-    expect(indicatorFromDora(t('1z')), t('4z')); // 東のドラ表示は北
-    expect(indicatorFromDora(t('5z')), t('7z')); // 白のドラ表示は中
+    expect(Tile.indicatorFromDora(t('6m')), t('5m'));
+    expect(Tile.indicatorFromDora(t('1p')), t('9p'));
+    expect(Tile.indicatorFromDora(t('1z')), t('4z')); // 東のドラ表示は北
+    expect(Tile.indicatorFromDora(t('5z')), t('7z')); // 白のドラ表示は中
     // doraFromIndicator と互いに逆
     for (var k = 0; k < 34; k++) {
-      expect(Tile.doraFromIndicator(indicatorFromDora(k)), k);
+      expect(Tile.doraFromIndicator(Tile.indicatorFromDora(k)), k);
     }
   });
 
@@ -118,6 +118,7 @@ void main() {
     eng.discard(t('8s')); // 席2の手出し
     eng.chi(tiles('67s')); // 下家(席3)がチー
     eng.discard(t('1z'));
+    recordToExhaustion(eng);
     eng.ryukyoku(const []);
 
     final game = eng.buildGameJson(settle: false);
@@ -150,6 +151,7 @@ void main() {
     // events: [dora, draw, discard] → 打牌側を埋める
     eng.resolveUnknown(2, t('9p'));
     expect(eng.seats[0].river.single.tile, t('9p'));
+    recordToExhaustion(eng);
     eng.ryukyoku(const []);
     final events =
         (((eng.buildGameJson(settle: false))['kyokus'] as List).first
@@ -204,6 +206,7 @@ void main() {
     eng.tapDora(t('1z'));
     eng.draw(t('9p'));
     eng.discard(t('9p'), riichi: true, tsumogiri: true);
+    recordToExhaustion(eng);
     eng.ryukyoku([0], revealedHands: {0: tiles('234m567m345p66s77z')});
     final r = eng.result!;
     expect(r.scoreChanges, [3000, -1000, -1000, -1000]);
@@ -237,6 +240,7 @@ void main() {
     // 東4局まで進める(全員ノーテン流局を3回)
     for (var i = 0; i < 3; i++) {
       eng.tapDora(t('1z'));
+      recordToExhaustion(eng);
       eng.ryukyoku(const []);
       eng.nextKyoku();
     }
@@ -271,8 +275,8 @@ void main() {
     // 山を2枚まで消化する(68回のツモ切り)。ラス牌ツモ後のカンは
     // 嶺上補充ができず不可なので、山が1枚残る巡でカンする。
     for (var i = 0; i < 68; i++) {
-      eng.draw(t('1z'));
-      eng.discard(t('1z'), tsumogiri: true);
+      eng.draw(null);
+      eng.discard(null, tsumogiri: true);
     }
     expect(eng.wallRemaining, 2);
     eng.draw(t('2z')); // 山2→1
@@ -325,8 +329,8 @@ void main() {
     final eng = makeEngine();
     eng.tapDora(t('1z'));
     for (var i = 0; i < 69; i++) {
-      eng.draw(t('1z'));
-      eng.discard(t('1z'), tsumogiri: true);
+      eng.draw(null);
+      eng.discard(null, tsumogiri: true);
     }
     eng.draw(t('9p')); // 海底牌
     expect(eng.wallRemaining, 0);
@@ -340,9 +344,9 @@ void main() {
 
   test('カンは4回まで・山が無いとカンできない', () {
     final eng = makeEngine();
-    eng.tapDora(t('1z'));
+    eng.tapDora(t('2m'));
     for (var i = 0; i < 4; i++) {
-      eng.draw(t('1z'));
+      eng.draw(tiles('2468s')[i]);
       eng.ankan(27 + 1 + i); // 2z,3z,4z,5z の暗槓
       eng.draw(t('9p')); // 嶺上
       eng.discard(t('9p'), tsumogiri: true);
@@ -354,8 +358,8 @@ void main() {
     final eng2 = makeEngine();
     eng2.tapDora(t('1z'));
     for (var i = 0; i < 70; i++) {
-      eng2.draw(t('1z'));
-      eng2.discard(t('1z'), tsumogiri: true);
+      eng2.draw(null);
+      eng2.discard(null, tsumogiri: true);
     }
     expect(eng2.wallRemaining, 0);
     expect(eng2.phase, 'exhausted');
@@ -363,8 +367,8 @@ void main() {
     final eng3 = makeEngine();
     eng3.tapDora(t('1z'));
     for (var i = 0; i < 69; i++) {
-      eng3.draw(t('1z'));
-      eng3.discard(t('1z'), tsumogiri: true);
+      eng3.draw(null);
+      eng3.discard(null, tsumogiri: true);
     }
     eng3.draw(t('2z')); // 最後の1枚
     expect(() => eng3.ankan(t('3z')), throwsStateError); // 山0になるカンは不可
@@ -466,7 +470,9 @@ void main() {
         eng.draw(t('9p'));
         eng.discard(t('9p'), tsumogiri: true);
       }
-      eng.draw(t('5s')); // パレットでは通常5sをタップ(実物は赤しか残っていない)
+      // 残っているのは赤だけなので、通常の5sのツモは断る
+      expect(() => eng.draw(t('5s')), throwsStateError);
+      eng.draw(t('0s'));
       eng.kakan(t('5s'));
       final meld = eng.seats[1].melds.single;
       expect(meld.tiles.where(Tile.isRed), hasLength(1));
@@ -501,7 +507,7 @@ void main() {
       expect(() => eng.tapDora(t('2z')), throwsStateError); // カン前の2枚目
       eng.draw(t('1m'));
       eng.ankan(t('2z'));
-      eng.tapDora(t('3z')); // カン後はOK
+      eng.tapDora(t('5z')); // カン後はOK
       expect(eng.doraIndicators, hasLength(2));
     });
 
@@ -532,6 +538,7 @@ void main() {
         kyokuNum: 4,
       );
       eng.tapDora(t('1z'));
+      recordToExhaustion(eng);
       eng.ryukyoku(const []); // 全員ノーテン=親流れ
       expect(() => eng.nextKyoku(), throwsStateError);
     });
@@ -545,6 +552,7 @@ void main() {
       eng.discard(null, tsumogiri: true); // 不明打牌
       eng.draw(t('6s'));
       eng.discard(t('6s'), tsumogiri: true);
+      recordToExhaustion(eng);
       eng.ryukyoku(const []);
       eng.nextKyoku();
       expect(eng.archives, hasLength(1));
@@ -552,9 +560,9 @@ void main() {
 
       // 遡って「?」を埋める(ツモ切りペアも連動)
       final sub = RecordEngine.replay(eng.archives[0], eng.names);
-      expect(sub.unknownCounts.marks, 2);
+      final before = sub.unknownCounts.marks;
       sub.resolveUnknown(2, t('9p'));
-      expect(sub.unknownCounts.marks, 0);
+      expect(sub.unknownCounts.marks, before - 2);
       // 手牌の写し(配牌へ逆算)も後からできる
       sub.editHand(1, tiles('123m'));
 
@@ -580,7 +588,7 @@ void main() {
       eng.draw(t('7z'));
       eng.discard(t('7z'), tsumogiri: true);
       eng.ronWin(
-        winner: 1,
+        winner: 0,
         hand13: tiles('234m567m345p66s77z'),
         ura: tiles('2p'),
       );
@@ -595,7 +603,7 @@ void main() {
       final sub = RecordEngine.replay(a, eng.names);
       expect(sub.result, isNotNull);
       expect(sub.result!.endScores, eng.result!.endScores);
-      expect(sub.result!.wins.single.seat, 1);
+      expect(sub.result!.wins.single.seat, 0);
     });
   });
 

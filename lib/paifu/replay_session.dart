@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 
 import '../engine/kyoku_progress.dart';
 import '../engine/models.dart';
@@ -17,6 +18,7 @@ import '../engine/yaku.dart';
 import '../net/protocol.dart';
 import '../session/game_session.dart';
 import '../session/suspend.dart';
+import 'favorite_store.dart';
 import 'ghost.dart';
 import 'ghost_trial_store.dart';
 import 'kyoku_state.dart';
@@ -164,8 +166,11 @@ class ReplaySession implements GameSession {
   }
 
   /// 表示中の局のお気に入りキー(m_league_game_id|round|honba)
-  String get currentKyokuKey =>
-      '$mLeagueGameId|${_roundWind + 1}z$_kyokuNumber|$_honba';
+  String get currentKyokuKey => FavoriteStore.keyOf(
+    mLeagueGameId,
+    roundNotation(_roundWind, _kyokuNumber),
+    _honba,
+  );
 
   /// 一局進む。最終局なら終局して結果画面へ。
   void nextKyoku() {
@@ -320,7 +325,13 @@ class ReplaySession implements GameSession {
             winSummary(
               name: _players[_seatOf[ev.actorPlayerId]!].name,
               isTsumo: ev.type == 'tsumo',
-              points: ev.points ?? 0,
+              // 開始時の供託 + その局で成立したリーチ棒
+              points: _declaredPoints(
+                ev,
+                sticks:
+                    k.reachSticks +
+                    _kyokuEventList.where((e) => e.reachAccepted).length,
+              ),
             ),
           );
         case 'ryukyoku':
@@ -333,7 +344,8 @@ class ReplaySession implements GameSession {
   /// ゴーストの局結果を分類して試行として保存し、比較([ghostCompare])を出す。
   Future<void> _recordGhostResult(GameView v) async {
     final r = v.handResult!;
-    final delta = r.scoreChanges[youSeat];
+    // scoreChanges は自分が出したリーチ棒を含まないので、持ち点の差で比べる
+    final delta = r.scores[youSeat] - _kyokuStartScores[youSeat];
     final String outcome;
     final String text;
     if (r.type == 'win') {
@@ -557,6 +569,10 @@ class ReplaySession implements GameSession {
 
     // 局結果: 終了時点数はDBの記録をそのまま使う
     final endScores = _seatScores(_db.kyokuEndScores(k.id));
+    // 増減は、リーチ棒を出した後の持ち点(_scores)から(対戦エンジンと同じ)
+    final scoreChanges = [
+      for (var i = 0; i < 4; i++) endScores[i] - _scores[i],
+    ];
     final tenpaiSeats = [
       for (final (pid, tenpai, _) in ryukyokuPlayers)
         if (tenpai) _seatOf[pid]!,
@@ -574,7 +590,7 @@ class ReplaySession implements GameSession {
       type: wins.isNotEmpty ? 'win' : 'draw',
       wins: wins,
       tenpaiSeats: tenpaiSeats,
-      scoreChanges: [for (var i = 0; i < 4; i++) endScores[i] - startScores[i]],
+      scoreChanges: scoreChanges,
       scores: endScores,
       uraIndicators: _ks.uraInds,
       revealedHands: revealed,
@@ -647,7 +663,10 @@ class ReplaySession implements GameSession {
     final winTile = ev.winningTileValue;
     // 手の内: ツモならツモ牌が和了牌なので手牌+和了牌でそろう
     final hand = [..._ks.hands[seat], winTile]..sort(Tile.compare);
-    final label = limitLabelFromDescription(ev.description);
+    final yakuman = ev.isYakuman ? max(1, (ev.han ?? 13) ~/ 13) : 0;
+    final label = yakuman > 0
+        ? yakumanLabel(yakuman)
+        : limitLabelFromDescription(ev.description);
     _stats.wins[seat]++;
     if (!isTsumo && from >= 0) _stats.dealIns[from]++;
     return WinInfo(
@@ -658,9 +677,9 @@ class ReplaySession implements GameSession {
         yaku: ev.yaku,
         han: ev.isYakuman ? 0 : (ev.han ?? 0),
         fu: ev.fu ?? 30,
-        yakuman: ev.isYakuman ? ((ev.han ?? 13) >= 26 ? 2 : 1) : 0,
+        yakuman: yakuman,
       ),
-      points: ev.points ?? 0,
+      points: _declaredPoints(ev, sticks: _sticks),
       label: label,
       hand: hand,
       melds: _ks.melds[seat],
@@ -668,6 +687,11 @@ class ReplaySession implements GameSession {
   }
 
   // ---------------- 内部ユーティリティ ----------------
+
+  /// 和了の申告点。牌譜の points は供託込みなので、場の供託 [sticks] 本を除く
+  /// (対戦の結果表示と同じ数え方)。
+  static int _declaredPoints(PaifuEvent ev, {required int sticks}) =>
+      (ev.points ?? 0) - sticks * 1000;
 
   List<int> _seatScores(Map<int, int> byPlayer) => [
     for (var i = 0; i < 4; i++) byPlayer[_players[i].id] ?? _scores[i],

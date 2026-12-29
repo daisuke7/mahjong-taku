@@ -169,7 +169,7 @@ class KyokuTileState {
       final old = melds[seat][i];
       melds[seat][i] = Meld(
         type: MeldType.kakan,
-        tiles: tiles,
+        tiles: [...old.tiles, added.isNotEmpty ? added.first : kind],
         fromSeat: old.fromSeat,
         calledTile: old.calledTile,
       );

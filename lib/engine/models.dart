@@ -134,7 +134,7 @@ class WinInfo {
   final int fromSeat; // -1 ならツモ
   final int winTile;
   final WinScore score;
-  final int points; // 総取得点
+  final int points; // 申告点(本場を含み、供託を含まない)
   final String label; // 満貫など
   final List<int> hand; // 和了時の手の内(和了牌含む)
   final List<Meld> melds;
@@ -233,11 +233,16 @@ class GameStats {
   final List<int> riichis;
   final List<int> dealIns;
 
+  /// 順位順のメンバー番号。同点は起家に近い方が上位なので、ポイントだけからは
+  /// 決められない。この項目より前に保存・送信されたデータでは null。
+  final List<int>? ranking;
+
   const GameStats({
     required this.points,
     required this.wins,
     required this.riichis,
     required this.dealIns,
+    this.ranking,
   });
 
   factory GameStats.zero() => GameStats(
@@ -252,6 +257,7 @@ class GameStats {
     'wins': wins,
     'riichis': riichis,
     'dealIns': dealIns,
+    'ranking': ?ranking,
   };
 
   factory GameStats.fromJson(Map<String, dynamic> json) => GameStats(
@@ -259,6 +265,7 @@ class GameStats {
     wins: (json['wins'] as List).cast<int>(),
     riichis: (json['riichis'] as List).cast<int>(),
     dealIns: (json['dealIns'] as List).cast<int>(),
+    ranking: (json['ranking'] as List?)?.cast<int>(),
   );
 }
 

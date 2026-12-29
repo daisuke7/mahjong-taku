@@ -89,6 +89,17 @@ class Tile {
     return haku + (ind - haku + 1) % 3;
   }
 
+  /// ドラ → ドラ表示牌([doraFromIndicator] の逆)。
+  static int indicatorFromDora(int dora) {
+    final d = normalize(dora);
+    if (d < 27) {
+      final base = (d ~/ 9) * 9;
+      return base + (d - base + 8) % 9;
+    }
+    if (d >= east && d <= north) return east + (d - east + 3) % 4;
+    return haku + (d - haku + 2) % 3;
+  }
+
   /// ドラ表示牌のリストから、ドラの牌種集合(正規化済)を作る
   static Set<int> doraKinds(List<int> indicators) => {
     for (final ind in indicators) doraFromIndicator(ind),

@@ -45,18 +45,20 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
 | 計算 | 置き場所 |
 |---|---|
 | 役・符(状況フラグは `buildWinContext` に一元化)・**役の表示順**(`orderYakuForDisplay`: 立直/ツモ/タンヤオ/ピンフ固定→翻数順→ドラ末尾 赤/表/裏)・ドラ枚数 `countDora`(赤込みは `doraAndRedCount`)・役牌の翻数 `yakuhaiHan` | `engine/yaku.dart` |
-| 点数移動(ツモ分配/ロン/供託/本場/包)・ノーテン罰符・カン条件 | `engine/payout.dart` |
-| 点数表(基本点 `basePointsOf`・切り上げ `ceil100`・名称 `limitLabelOf`・(翻,符)の存在 `isValidHanFu`)・支払い(和了 `calcPayment`、基本点から `paymentFromBase`)・開始時の持ち点 `mleagueStartScore`・順位付け `rankSeatsByScore`(同点は起家順)・順位精算 | `engine/score.dart` |
-| シャンテン(七対子 `chiitoiShanten`・国士 `kokushiShanten` を含む)・待ち・和了形 | `engine/hand.dart` |
-| 鳴き候補(チー形 `allChiForms`/`chiTileOptions`・ポン晒し。切れる牌が残らないチーは `chiTileOptions` が候補に出さない) | `engine/call_options.dart` |
+| 点数移動(ツモ分配/ロン/供託/本場/包)・ノーテン罰符・カン条件・包の成立 `paoMarks`(四槓子を含む)・責任払いの名称 | `engine/payout.dart` |
+| 点数表(基本点 `basePointsOf`・切り上げ `ceil100`・名称 `limitLabelOf`/`yakumanLabel`・(翻,符)の存在 `isValidHanFu`)・支払い(和了 `calcPayment`、基本点から `paymentFromBase`)・開始時の持ち点 `mleagueStartScore`(4人の合計 `mleagueTotalScore`)・点数表にある支払いか `isScoreTablePayment`・順位付け `rankSeatsByScore`(同点は起家順。成績表の並びは `GameStats.ranking`)・順位精算 | `engine/score.dart` |
+| シャンテン(七対子 `chiitoiShanten`・国士 `kokushiShanten` を含む)・待ち・和了形・リーチ後の暗槓の可否 `riichiAnkanAllowed`・捨て牌フリテン `isDiscardFuriten` | `engine/hand.dart` |
+| 鳴き候補(チー形 `allChiForms`/`chiTileOptions`・ポン晒し `ponExposeOptions`・届いた晒し牌の照合 `isPonExpose`。切れる牌が残らないチーは `chiTileOptions` が候補に出さない) | `engine/call_options.dart` |
 | 喰い替え禁止(切る牌を勧める関数には `forbidden` で渡す。反則になる牌を勧めない) | `engine/kuikae.dart` |
 | 役の翻数 `yakuHanTable`/`yakuHanOf`(門前・副露。点数計算とアドバイスで共用)・平和の形 `isPinfuWin` | `engine/yaku.dart` |
-| 門前の判定 `isMenzenWith` | `engine/meld.dart` |
+| 門前の判定 `isMenzenWith`・加槓で加えた牌 `Meld.addedTile` と元のポン `ponTiles` | `engine/meld.dart` |
 | 牌譜イベントの JSON(ドラ表示 `doraIndicatorEvent`・和了 `agariEvent`・流局 `ryukyokuEvent`・試合結果 `gameResultsJson`)・役満を含む牌譜の翻数 `WinScore.recordHan`(`yaku.dart`) | `engine/paifu_record.dart` |
 | CPU を席に着ける(顔文字の送信口も配線)`seatCpu` | `engine/ai.dart` |
 | 局の開始時の点数 `kyokuStartScores`・和了牌の読み取り `PaifuEvent.winningTileValue` | `paifu/paifu_db.dart` |
 | ゴーストの早送りが突入点に追いついたか `ghostCaughtUp` | `paifu/ghost.dart` |
-| 点数・ポイントの増減の色 `signColor` | `ui/widgets/result_overlay.dart` |
+| アプリの一言説明 `Features.tagline`(Web は別文) | `lib/features.dart` |
+| 対局の中断の案内 `suspendConfirmText`・`suspendedHostText`(Web は別文) | `ui/suspend_screen.dart` |
+| 点数・ポイントの増減の色 `signColor`(ポイントは 0.1 単位に丸めてから判定) | `ui/widgets/result_overlay.dart` |
 | 大きなボタン `MenuButton`(アイコンは省略可) | `ui/widgets/menu_button.dart` |
 | 現物・スジなどの安全度・見えている牌からの残り枚数 `remainingOf`(鳴かれた牌は副露の側だけで数える) | `engine/safety.dart` |
 | 打牌後のシャンテンと受け入れ `ukeireAfterDiscard`(合計 `ukeireTotal`)・脅威すべてに対する安全度 `worstRisk` | `engine/advisor.dart` |
@@ -66,16 +68,16 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
 | 牌譜を記録しながら対局を始める `runWithPaifu` | `paifu/my_paifu_store.dart` |
 | 経路の開始と失敗理由 `startLink`・`linkUnsupported` | `net/transport.dart` |
 | 部屋名 `roomNameOf` | `net/protocol.dart` |
-| 中断した対局のカード `SuspendedGameCard`(ホストの帯 `ResumeBanner` と参加者の復帰カードで共用) | `ui/widgets/resume_banner.dart` |
+| 中断した対局のカード `SuspendedGameCard`(ホストの帯 `ResumeBanner` と参加者の復帰カードで共用。帯は保存の読み込み・破棄・読み直しも持つ) | `ui/widgets/resume_banner.dart` |
 | BLE の広告の中身 `bleAdvertisementFor`・部屋の照合 `BleRoom.isRoom` | `net/ble_transport.dart` |
 | テストの補助(牌の表記 `tiles`・待ち合わせ `waitUntil`・記録用のエージェント) | `test/helpers.dart` |
 | 牌譜DB表記・鳴きブロック規約(鳴いた牌の位置 `calledTilePosition`、卓の副露表示も使う・暗槓で表向きに見せる2枚 `ankanFaceUp`・副露の並び `meldFaceTiles`=暗槓は両端伏せで赤は内側)・和了 description(`agariDescription`/`limitLabelFromDescription`) | `engine/paifu_record.dart` |
-| 表示文言(局「東1局/南3局1本場」`kyokuLabel`・風「東家」`seatWindName`・符号付き点差 `formatSignedPoints`・翻符 `hanFuLabel`・和了要約 `winSummary`・流局要約 `tenpaiSummary`・CPU名 `cpuPlayerNames`) | `engine/display_text.dart` |
+| 表示文言(局「東1局/南3局1本場」`kyokuLabel`・風「東家」`seatWindName`・符号付き点差 `formatSignedPoints`・ポイント「+50.3/▲12.0」`formatPt`・「第2試合」`gameNumberLabel`・翻符 `hanFuLabel`・和了要約 `winSummary`・流局要約 `tenpaiSummary`・CPU名 `cpuPlayerNames`) | `engine/display_text.dart` |
 | 試合ラベル(「第1試合(A卓)」`matchLabelOf`・卓名 `tableLetterOf`)・複数卓判定(`PaifuDb.hasMultipleTables`/`multiTableDates`) | `paifu/paifu_db.dart`(データ型・純粋関数)/ `paifu/paifu_db_native.dart`(`PaifuDb` の sqlite 実装。Web は `paifu_db_stub.dart`) |
 | 局の一覧の見出し(日付・試合・局)`KyokuInMatch.matchKyokuLabel` | `paifu/paifu_db.dart` |
 | 牌譜の再生を始めてビューアを開く `openReplay`・`openDbReplay` | `ui/replay_launcher.dart` |
-| 牌の表示名(「赤5萬」「東」`Tile.displayName`)・ドラ種集合 `Tile.doraKinds`・5→赤5 `Tile.redOf`・手牌から1枚抜く(実物優先、無ければ同種)`Tile.takeFrom`・理牌の比較 `Tile.compare` | `engine/tile.dart` |
-| 局の進行(連荘 `dealerContinuesAfter`・次局と積み場 `nextKyokuOf`・最終局 `isFinalKyoku`) | `engine/kyoku_progress.dart` |
+| 牌の表示名(「赤5萬」「東」`Tile.displayName`)・ドラ種集合 `Tile.doraKinds`・ドラと表示牌の変換 `Tile.doraFromIndicator`/`indicatorFromDora`・5→赤5 `Tile.redOf`・手牌から1枚抜く(実物優先、無ければ同種)`Tile.takeFrom`・理牌の比較 `Tile.compare` | `engine/tile.dart` |
+| 局の進行(連荘 `dealerContinuesAfter`・次局と積み場 `nextKyokuOf`・最終局 `isFinalKyoku`)・牌譜DBの局の表記「2z3」の書き読み `roundNotation`/`parseRound` | `engine/kyoku_progress.dart` |
 | 自風(席と親から `seatWindOf`)・相対席(下家=1 対面=2 上家=3 `relativeSeatOf`) | `engine/models.dart` |
 | 河の表示規則(鳴かれた牌非表示・宣言牌横向きの移送 `riverDisplayPlan`) | `ui/widgets/table_widgets.dart` |
 | 卓の寸法(縦横の構成 `tableLayoutOf`: 縦横比(半開きなら折り目の向き)で横長/縦長を決め、河・手牌・中央パネルの大きさと卓の領域を返す。手牌の下限 `minHandTileWidth`)・縦長かの判定 `isPortraitSize`・折り目の向き `isVerticalFold` | `ui/widgets/table_layout.dart` |
@@ -87,6 +89,9 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
 | 全面表示のときに安全領域の外も暗くする `ShadeInsets` | `ui/widgets/result_overlay.dart` |
 | 牌の色付け(ツモ切り=muted・ドラ強調(`doraKindsFrom` は `Tile.doraKinds` の呼び出しのみ)・グロー優先順位) | `ui/widgets/tile_widget.dart` |
 | 自分牌譜の日時・日付の書式 `ownPaifuStamp`/`ownPaifuDate`(`own_paifu_format.dart`)・一覧と読み込み `listOwnPaifu`/`loadOwnPaifu`・削除 `deleteOwnPaifu` | `paifu/own_paifu_files.dart` |
+| 局のお気に入りキー `FavoriteStore.keyOf` | `paifu/favorite_store.dart` |
+| 和了点の表示(本場を含み供託を除く。対局・再生・DB の一覧で共通)。DB は `DbSchema.agariDeclared` | `engine/payout.dart` の `declared` |
+| 手動記録で同じ牌の枚数の上限(4枚・赤5は1枚・通常の5は3枚)を超えるか `RecordEngine.tileLimitProblem` | `record/record_engine.dart` |
 | 手牌の枚数が合わない局(少牌・多牌)の判定 `hasTileCountFoul` | `paifu/kyoku_state.dart` |
 | 読みクイズの区分名(テンパイ/イーシャンテン/それ以外 `YomiQuizProblem.categoryLabel`) | `paifu/yomi_quiz.dart` |
 
@@ -131,7 +136,9 @@ AIの命名は同じ概念なら似た名前に収束するので、候補名で
   (2026-11-09 ユーザー決定。push が稀なので push 待ちでは 2 か月分溜まった)。
   条件: `fvm flutter test` の合計件数が **前回監査時から 50 件増えた**とき、または前回監査から
   **60 日**経ったとき(どちらか早い方)。件数は毎回のテスト実行で目に入るので、超えたら
-  その作業の区切りで監査を走らせ、結果(日付・件数・見つかった数)を docs/audit-log.md に 1 行追記する。
+  その作業の区切りで監査を走らせ、結果を docs/audit-log.md に 1 行追記する
+  (日付・モデル名・全文で読んだか grep だけか・テスト件数・見つかった数)。
+  grep だけで済ませず、変わったファイルと未読のファイルは全文で読み、重複は両方に同じ入力を与えて結果を比べる。
   見つかった重複は §2 の置き場所へ一本化し、式があれば guard テストに足す。
 
 ## 3.5 ripai-scope/(別プロジェクト・非公開)

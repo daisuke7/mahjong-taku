@@ -122,12 +122,7 @@ class PaifuDb implements PaifuDbApi {
       'ORDER BY m_league_game_id',
       [stageId, date],
     ))
-      PaifuGame(
-        id: r['id'] as int,
-        date: r['date'] as String,
-        matchNumber: r[DbSchema.gameDayNumber] as int,
-        mLeagueGameId: r['m_league_game_id'] as String,
-      ),
+      _toGame(r),
   ];
 
   /// 試合の4人を**1局目の席順(東南西北)**で返す
@@ -214,7 +209,7 @@ class PaifuDb implements PaifuDbApi {
       'g.m_league_game_id AS mid, k.round, k.honba_count AS honba, '
       'r.actor_player_id AS pid, p.name AS pname, '
       "COALESCE(d.tile, '') AS tile, "
-      "COALESCE(p2.name, '') AS wname, COALESCE(a.${DbSchema.agariRevenue}, 0) AS pts "
+      "COALESCE(p2.name, '') AS wname, COALESCE(${DbSchema.agariDeclared}, 0) AS pts "
       'FROM event e JOIN reach_event r ON r.event_id = e.id '
       'JOIN kyoku k ON k.id = e.kyoku_id JOIN game g ON g.id = k.game_id '
       'JOIN player p ON p.id = r.actor_player_id '
@@ -275,7 +270,7 @@ class PaifuDb implements PaifuDbApi {
       'm.player_id AS wid, pw.name AS wname, '
       "COALESCE(md.tile, '') AS mtile, COALESCE(pm.name, '') AS mfrom, "
       "a.${DbSchema.agariTile} AS rtile, COALESCE(pl.name, '') AS lname, "
-      'a.${DbSchema.agariRevenue} AS pts '
+      '${DbSchema.agariDeclared} AS pts '
       'FROM miss m '
       "JOIN event er ON er.kyoku_id = m.kyoku_id AND er.type = 'ron' "
       '  AND er.event_order > m.first_eo '
@@ -317,7 +312,7 @@ class PaifuDb implements PaifuDbApi {
       'g.m_league_game_id AS mid, k.round, k.honba_count AS honba, '
       '(SELECT MAX(k2.id) FROM kyoku k2 WHERE k2.game_id = k.game_id AND k2.id < k.id) AS prev_id, '
       "COALESCE(ea.type, '') AS rtype, COALESCE(a.actor_player_id, 0) AS aid, "
-      "COALESCE(pa.name, '') AS aname, COALESCE(a.${DbSchema.agariRevenue}, 0) AS pts, "
+      "COALESCE(pa.name, '') AS aname, COALESCE(${DbSchema.agariDeclared}, 0) AS pts, "
       'gr.player_id AS top_id, pt.name AS top_name '
       'FROM kyoku k JOIN game g ON g.id = k.game_id '
       'JOIN game_player_result gr ON gr.game_id = g.id AND gr.rank = 1 '
@@ -374,7 +369,7 @@ class PaifuDb implements PaifuDbApi {
       '(k.${DbSchema.kyokuOya} = h.${DbSchema.haipaiActor}) AS dealer, '
       "COALESCE(d.tile, '') AS ftile, COALESCE(d.is_tsumogiri, 0) AS fts, "
       'COALESCE(d.is_reach_declaration, 0) AS frd, '
-      "COALESCE(ya.type, '') AS wtype, COALESCE(a.${DbSchema.agariRevenue}, 0) AS pts "
+      "COALESCE(ya.type, '') AS wtype, COALESCE(${DbSchema.agariDeclared}, 0) AS pts "
       'FROM haipai_event h JOIN event e ON e.id = h.event_id '
       'JOIN kyoku k ON k.id = e.kyoku_id JOIN game g ON g.id = k.game_id '
       'JOIN player p ON p.id = h.${DbSchema.haipaiActor} '
@@ -562,7 +557,7 @@ class PaifuDb implements PaifuDbApi {
       'SELECT a.event_id AS eid, g.id AS gid, k.id AS kid, g.date, '
       'g.${DbSchema.gameDayNumber} AS mn, g.m_league_game_id AS mid, k.round, '
       'k.honba_count AS honba, a.actor_player_id AS wid, p.name AS wname, '
-      "COALESCE(pl.name, '') AS lname, a.${DbSchema.agariRevenue} AS points, a.han, a.fu, "
+      "COALESCE(pl.name, '') AS lname, ${DbSchema.agariDeclared} AS points, a.han, a.fu, "
       'a.is_yakuman AS yakuman, e.type AS etype, '
       'n.name AS yname, y.han AS yhan '
       'FROM agari_event a JOIN event e ON e.id = a.event_id '
@@ -619,19 +614,18 @@ class PaifuDb implements PaifuDbApi {
       'WHERE id = ?',
       [gameId],
     );
-    if (rows.isEmpty) return null;
-    final r = rows.first;
-    return PaifuGame(
-      id: r['id'] as int,
-      date: r['date'] as String,
-      matchNumber: r[DbSchema.gameDayNumber] as int,
-      mLeagueGameId: r['m_league_game_id'] as String,
-    );
+    return rows.isEmpty ? null : _toGame(rows.first);
   }
 
-  /// その試合日に複数卓(A/B)があるか。出典表示に卓名を含める要否の判定用
+  static PaifuGame _toGame(Row r) => PaifuGame(
+    id: r['id'] as int,
+    date: r['date'] as String,
+    matchNumber: r[DbSchema.gameDayNumber] as int,
+    mLeagueGameId: r['m_league_game_id'] as String,
+  );
+
+  /// 2卓(A/B)開催の日付の集合。出典表示に卓名を含める要否の判定用
   /// (卓名は m_league_game_id の末尾文字。[PaifuGame.tableLetter] と同じ規則)
-  /// 2卓開催の日付の集合(一覧で行ごとに問い合わせないための一括版)
   @override
   Set<String> multiTableDates() => {
     for (final r in _db.select(
@@ -642,14 +636,7 @@ class PaifuDb implements PaifuDbApi {
   };
 
   @override
-  bool hasMultipleTables(String date) {
-    final r = _db.select(
-      'SELECT COUNT(DISTINCT substr(m_league_game_id, -1)) AS c '
-      'FROM game WHERE date = ?',
-      [date],
-    );
-    return ((r.first['c'] as int?) ?? 0) > 1;
-  }
+  bool hasMultipleTables(String date) => multiTableDates().contains(date);
 
   /// 公式試合ID(m_league_game_id)の集合がどこ(シーズン/ステージ/日付)の
   /// 試合かを引く。お気に入り局の★マーク表示に使う。

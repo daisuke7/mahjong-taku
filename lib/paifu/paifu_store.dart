@@ -90,9 +90,11 @@ class PaifuStore {
       File('${(await dbFile()).parent.path}/database.tag');
 
   /// 保存済みのリリースタグ。旧版でダウンロードしたDBには無い(null)
-  static Future<String?> savedTag() async {
+  static Future<String?> savedTag() => _readTag(tagFile);
+
+  static Future<String?> _readTag(Future<File> Function() file) async {
     try {
-      final f = await tagFile();
+      final f = await file();
       if (!await f.exists()) return null;
       final s = (await f.readAsString()).trim();
       return s.isEmpty ? null : s;
@@ -106,16 +108,7 @@ class PaifuStore {
   static Future<File> rejectedTagFile() async =>
       File('${(await dbFile()).parent.path}/database.rejected');
 
-  static Future<String?> rejectedTag() async {
-    try {
-      final f = await rejectedTagFile();
-      if (!await f.exists()) return null;
-      final s = (await f.readAsString()).trim();
-      return s.isEmpty ? null : s;
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<String?> rejectedTag() => _readTag(rejectedTagFile);
 
   /// 今あるDBをこのアプリが読めるか(足りないテーブル・列。空なら可、DB無しも空)
   static Future<List<String>> schemaProblems() async {

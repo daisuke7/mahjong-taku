@@ -33,8 +33,7 @@ Future<List<OwnPaifuSummary>> listOwnPaifu(Directory dir) async {
   await for (final e in dir.list()) {
     if (e is! File || !e.path.endsWith('.json')) continue;
     try {
-      final g = (jsonDecode(await e.readAsString()) as Map)
-          .cast<String, dynamic>();
+      final g = await _readOwnPaifu(e);
       final kyokus = (g['kyokus'] as List);
       if (kyokus.isEmpty) continue;
       final results = g['results'] as List?;
@@ -59,6 +58,10 @@ Future<List<OwnPaifuSummary>> listOwnPaifu(Directory dir) async {
   return summaries;
 }
 
+Future<Map<String, dynamic>> _readOwnPaifu(File f) async => migrateOwnPaifu(
+  (jsonDecode(await f.readAsString()) as Map).cast<String, dynamic>(),
+);
+
 /// 1試合の牌譜を削除する。無い・消せないときは何もしない。
 Future<void> deleteOwnPaifu(File f) async {
   try {
@@ -70,9 +73,7 @@ Future<void> deleteOwnPaifu(File f) async {
 Future<Map<String, dynamic>?> loadOwnPaifu(File f) async {
   try {
     if (!await f.exists()) return null;
-    return migrateOwnPaifu(
-      (jsonDecode(await f.readAsString()) as Map).cast<String, dynamic>(),
-    );
+    return await _readOwnPaifu(f);
   } catch (_) {
     return null;
   }

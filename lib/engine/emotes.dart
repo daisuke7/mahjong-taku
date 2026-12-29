@@ -15,8 +15,6 @@ const List<String> emoteFaces = [
   '😅', // 8 あせり / 苦笑い
 ];
 
-const int emoteCount = 9;
-
 /// CPU が場面ごとに使う候補(表情の意味づけ)
 const List<int> emoteHappy = [0, 1, 2]; // 和了
 const List<int> emoteRegret = [5, 6, 8]; // 放銃

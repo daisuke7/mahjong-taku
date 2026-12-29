@@ -16,8 +16,12 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
     kanCount < 4 && wallRemaining > 0;
 
 /// 鳴き(ポン・大明槓)成立後の責任払いマーク判定。
-/// [melds] は成立後の副露列。3つ目の三元牌・4つ目の風牌を鳴かせたら包。
-({bool daisangen, bool daisuushi}) paoMarks(List<Meld> melds, int calledKind) {
+/// [melds] は成立後の副露列(末尾がいま成立した副露)。3つ目の三元牌・4つ目の風牌を
+/// 鳴かせたら包。四槓子は4つ目のカンを大明槓させたときだけ(第8章 第1条-1)。
+({bool daisangen, bool daisuushi, bool suukantsu}) paoMarks(
+  List<Meld> melds,
+  int calledKind,
+) {
   var daisangen = false;
   var daisuushi = false;
   if (Tile.isDragon(calledKind)) {
@@ -32,7 +36,11 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
         .length;
     daisuushi = winds == 4;
   }
-  return (daisangen: daisangen, daisuushi: daisuushi);
+  final suukantsu =
+      melds.isNotEmpty &&
+      melds.last.type == MeldType.minkan &&
+      melds.where((m) => m.isKan).length == 4;
+  return (daisangen: daisangen, daisuushi: daisuushi, suukantsu: suukantsu);
 }
 
 /// 和了役に包対象役満があれば (包の席, 役満数)。無ければ (-1, 0)。
@@ -66,7 +74,7 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
 /// 戻り値:
 /// - changes: 4席の増減(この和了1件分)
 /// - declared: 供託を除く申告点(表示用。ツモの責任払いは本場込み)
-/// - label: 支払い表示('満貫 8000' など。ツモの責任払いでは空)
+/// - label: 点数の名称('満貫' など。責任払いなら '役満(責任払い)')
 /// - hasPao: 責任払いが適用されたか
 ({List<int> changes, int declared, String label, bool hasPao}) winPayout({
   required WinScore score,
@@ -87,6 +95,14 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
       paoCount > 0 &&
       paoSeat != seat &&
       (isTsumo || paoSeat != fromSeat);
+  final payment = calcPayment(
+    score: score,
+    isDealer: isDealer,
+    isTsumo: isTsumo,
+    honba: honba,
+    riichiSticks: riichiSticks,
+  );
+  final label = hasPao ? '${payment.label}(責任払い)' : payment.label;
 
   if (isTsumo) {
     if (hasPao) {
@@ -117,15 +133,13 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
         declared += sub.declared;
       }
       changes[seat] = declared + riichiSticks * 1000;
-      return (changes: changes, declared: declared, label: '', hasPao: hasPao);
+      return (
+        changes: changes,
+        declared: declared,
+        label: label,
+        hasPao: hasPao,
+      );
     }
-    final payment = calcPayment(
-      score: score,
-      isDealer: isDealer,
-      isTsumo: true,
-      honba: honba,
-      riichiSticks: riichiSticks,
-    );
     for (var i = 0; i < 4; i++) {
       if (i == seat) continue;
       changes[i] -= (isDealer || i != dealer)
@@ -136,30 +150,24 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
     return (
       changes: changes,
       declared: payment.declared,
-      label: payment.label,
+      label: label,
       hasPao: hasPao,
     );
   }
 
-  final payment = calcPayment(
-    score: score,
-    isDealer: isDealer,
-    isTsumo: false,
-    honba: honba,
-    riichiSticks: riichiSticks,
-  );
   changes[seat] += payment.total;
   changes[fromSeat] -= payment.ron;
   if (hasPao) {
-    // 責任払い: ロンは包んだ席と放銃者で折半
-    final paoShare = 8000 * paoCount * (isDealer ? 6 : 4) ~/ 2;
+    // 責任払い: ロンは包んだ席と放銃者で折半。積み場は鳴かせた者(包んだ席)が
+    // 負担する(第8章 第1条-2)
+    final paoShare = 8000 * paoCount * (isDealer ? 6 : 4) ~/ 2 + honba * 300;
     changes[fromSeat] += paoShare;
     changes[paoSeat] -= paoShare;
   }
   return (
     changes: changes,
     declared: payment.declared,
-    label: payment.label,
+    label: label,
     hasPao: hasPao,
   );
 }

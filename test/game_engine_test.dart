@@ -103,6 +103,15 @@ void main() {
     for (final g in view.history) {
       // 順位点はゼロサム
       expect(g.points.reduce((a, b) => a + b), closeTo(0, 0.001));
+      // 順位は全員分あり、ポイントの多い順
+      final ranking = g.ranking!;
+      expect(ranking.toSet(), {0, 1, 2, 3});
+      for (var i = 1; i < 4; i++) {
+        expect(
+          g.points[ranking[i - 1]],
+          greaterThanOrEqualTo(g.points[ranking[i]]),
+        );
+      }
       // アガリ・リーチ・放銃は非負で、放銃はアガリより多くならない
       expect(g.wins.every((w) => w >= 0), isTrue);
       expect(
@@ -117,6 +126,7 @@ void main() {
     final restored = GameStats.fromJson(view.history.first.toJson());
     expect(restored.points, view.history.first.points);
     expect(restored.riichis, view.history.first.riichis);
+    expect(restored.ranking, view.history.first.ranking);
 
     // メンバー列は1試合目の席順で固定(2試合目に席が変わっても不変)
     final game1Names = observer.firstDealView!.players

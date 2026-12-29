@@ -15,6 +15,7 @@ import '../engine/tile.dart';
 import '../net/client.dart';
 import '../net/protocol.dart';
 import '../session/game_session.dart';
+import '../session/local_session.dart';
 import '../session/suspend.dart';
 import '../session/suspend_store.dart';
 import 'suspend_screen.dart';
@@ -149,10 +150,15 @@ class _GameScreenState extends State<GameScreen> {
     }
     if (!mounted) return;
     final wasSpectator = notice.spectator || session.isSpectator;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => SuspendScreen(spectator: wasSpectator)),
-    );
+    _replaceWith(SuspendScreen(spectator: wasSpectator));
+  }
+
+  /// 対局画面を [next] に置き換える。早見表やダイアログ(観戦の希望など)が
+  /// 上に開いていたら閉じる(閉じないと、対局画面ではなくそれが置き換わる)。
+  void _replaceWith(Widget next) {
+    final route = ModalRoute.of(context);
+    Navigator.popUntil(context, (r) => identical(r, route));
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => next));
   }
 
   /// 観戦希望への許可/拒否(ホストのみ届く)
@@ -348,7 +354,8 @@ class _GameScreenState extends State<GameScreen> {
         ),
       );
     }
-    if (chosen == null) return;
+    // 選んでいる間に手番が変わっていたら(切断中の代打など)送らない
+    if (chosen == null || !identical(prompt, _turnPrompt)) return;
     session.sendTurn(
       chosen.$1 == 'ankan'
           ? TurnAction.ankan(chosen.$2)
@@ -384,7 +391,7 @@ class _GameScreenState extends State<GameScreen> {
         ),
       );
     }
-    if (chosen == null) return;
+    if (chosen == null || !identical(prompt, _reactPrompt)) return;
     _react(ReactAction.chi(chosen));
   }
 
@@ -410,7 +417,7 @@ class _GameScreenState extends State<GameScreen> {
         ],
       ),
     );
-    if (chosen == null) return;
+    if (chosen == null || !identical(prompt, _reactPrompt)) return;
     _react(ReactAction.pon(chosen));
   }
 
@@ -438,12 +445,14 @@ class _GameScreenState extends State<GameScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('対局から退出しますか?'),
-        content: session.isHost
-            ? const Text('ホストが退出すると部屋は解散されます。')
-            : session.isSpectator
-            ? const Text('観戦を終了します(対局は続きます)。')
-            : const Text('退出後はCPUが代わりに打ちます(同じ名前で再入室できます)。'),
+        title: Text(session is ReplaySession ? '牌譜の再生を終了しますか?' : '対局から退出しますか?'),
+        content: switch (session) {
+          ReplaySession() => null,
+          LocalSession() => const Text('この対局は終了します(続きを残すには「中断」を使います)。'),
+          GameSession(isHost: true) => const Text('ホストが退出すると部屋は解散されます。'),
+          GameSession(isSpectator: true) => const Text('観戦を終了します(対局は続きます)。'),
+          _ => const Text('退出後はCPUが代わりに打ちます(同じ名前で再入室できます)。'),
+        },
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -467,11 +476,7 @@ class _GameScreenState extends State<GameScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('対局を中断しますか?'),
-        content: const Text(
-          '現在の状況を保存します。'
-          'あとで「部屋を作る」の復帰ボタンから再開でき、'
-          'ゲストは「部屋に入る」から合流し直せます。',
-        ),
+        content: Text(suspendConfirmText()),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -490,10 +495,7 @@ class _GameScreenState extends State<GameScreen> {
     _suspendHandled = true;
     await SuspendStore.saveHost(saved);
     if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => SuspendScreen(hostGame: saved)),
-    );
+    _replaceWith(SuspendScreen(hostGame: saved));
   }
 
   /// 👻: ゴーストモードの範囲(観戦中プレイヤーだけ/全員)を選んで突入する。
@@ -535,7 +537,7 @@ class _GameScreenState extends State<GameScreen> {
   /// この突入点の試行分布、「もう一度ここから」(同じ局面からの打ち直し)。
   Widget _ghostComparePanel(ReplaySession replay) {
     final c = replay.ghostCompare!;
-    String sign(int d) => formatSignedPoints(d);
+    const sign = formatSignedPoints;
     final tally = <String, int>{};
     for (final t in c.trials) {
       tally[t.outcome] = (tally[t.outcome] ?? 0) + 1;
@@ -805,6 +807,9 @@ class _GameScreenState extends State<GameScreen> {
                             HandResultOverlay(
                               view: view,
                               acked: _advanceAcked || session.isSpectator,
+                              ackedText: session is ReplaySession
+                                  ? '牌譜の再生中'
+                                  : '他のプレイヤーの確認を待っています…',
                               onAdvance: () {
                                 session.advance();
                                 setState(() => _advanceAcked = true);

@@ -8,6 +8,19 @@ import 'yomi_quiz_screen.dart';
 import 'widgets/fold_layout.dart';
 import 'widgets/menu_button.dart';
 
+/// ダウンロードの進捗を画面に反映するか。受信中だけ 1MB ごとに間引く。
+/// 段階が変わったとき・受信量が戻ったとき・再試行の回数は必ず出す
+/// (応答が無いまま失敗が続くと、段階は 'retry' のまま回数だけが増える)。
+bool showsPaifuProgress({
+  required ({String? stage, int received}) shown,
+  required String stage,
+  required int received,
+}) =>
+    stage != 'download' ||
+    stage != shown.stage ||
+    received < shown.received ||
+    received - shown.received >= 1 << 20;
+
 /// 牌譜閲覧モードのホーム画面。
 /// 対戦モード(通常のホーム)とはモード切替ボタンで交互に行き来する。
 class PaifuHomeScreen extends StatefulWidget {
@@ -74,9 +87,13 @@ class _PaifuHomeScreenState extends State<PaifuHomeScreen> {
       await PaifuStore.downloadLatest(
         onProgress: (stage, received, total) {
           if (!mounted) return;
-          // 進捗の更新は間引く(1MBごと)。段階が変わったとき(再試行で received が
-          // 0 に戻るときも含む)は必ず反映する
-          if (stage == _stage && received - _received < 1 << 20) return;
+          if (!showsPaifuProgress(
+            shown: (stage: _stage, received: _received),
+            stage: stage,
+            received: received,
+          )) {
+            return;
+          }
           setState(() {
             _stage = stage;
             _received = received;

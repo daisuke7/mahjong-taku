@@ -18,11 +18,15 @@ class HandResultOverlay extends StatelessWidget {
   final bool acked;
   final VoidCallback onAdvance;
 
+  /// 押し済みのときに「次へ」の代わりに出す文
+  final String ackedText;
+
   const HandResultOverlay({
     super.key,
     required this.view,
     required this.acked,
     required this.onAdvance,
+    this.ackedText = '他のプレイヤーの確認を待っています…',
   });
 
   @override
@@ -59,10 +63,7 @@ class HandResultOverlay extends StatelessWidget {
           const SizedBox(height: 12),
           // 人間プレイヤーは各自「次へ」を押す。全員押すと次の局へ。
           if (acked)
-            const Text(
-              '他のプレイヤーの確認を待っています…',
-              style: TextStyle(color: Colors.white60),
-            )
+            Text(ackedText, style: const TextStyle(color: Colors.white60))
           else
             FilledButton(onPressed: onAdvance, child: const Text('次へ')),
         ],
@@ -92,6 +93,53 @@ class HandResultOverlay extends StatelessWidget {
     );
   }
 
+  /// 点数表の 1 行の「風・名前・増減・点数」(流局と和了で共用)。
+  /// [widths] は各列の幅、[zero] は増減 0 の表示。
+  List<Widget> _scoreCells(
+    HandResult result,
+    int seat, {
+    required List<double> widths,
+    required String zero,
+  }) {
+    final change = result.scoreChanges[seat];
+    return [
+      SizedBox(
+        width: widths[0],
+        child: Text(
+          windNames[view.seatWind(seat)],
+          style: const TextStyle(color: Colors.white54),
+        ),
+      ),
+      SizedBox(
+        width: widths[1],
+        child: Text(
+          view.players[seat].name,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white),
+        ),
+      ),
+      SizedBox(
+        width: widths[2],
+        child: Text(
+          formatSignedPoints(change, zero: zero),
+          textAlign: TextAlign.right,
+          style: TextStyle(color: signColor(change)),
+        ),
+      ),
+      SizedBox(
+        width: widths[3],
+        child: Text(
+          '${result.scores[seat]}',
+          textAlign: TextAlign.right,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ];
+  }
+
   /// 流局時の点数表。各行の右に、聴牌者は牌姿(手牌+副露)を並べる。
   Widget _drawScoreTable(BuildContext context, HandResult result) {
     final doraKinds = TileWidget.doraKindsFrom(view.doraIndicators);
@@ -103,39 +151,11 @@ class HandResultOverlay extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                SizedBox(
-                  width: 34,
-                  child: Text(
-                    windNames[view.seatWind(i)],
-                    style: const TextStyle(color: Colors.white54),
-                  ),
-                ),
-                SizedBox(
-                  width: 100,
-                  child: Text(
-                    view.players[i].name,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                SizedBox(
-                  width: 60,
-                  child: Text(
-                    formatSignedPoints(result.scoreChanges[i], zero: '±0'),
-                    textAlign: TextAlign.right,
-                    style: TextStyle(color: signColor(result.scoreChanges[i])),
-                  ),
-                ),
-                SizedBox(
-                  width: 74,
-                  child: Text(
-                    '${result.scores[i]}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                ..._scoreCells(
+                  result,
+                  i,
+                  widths: const [34, 100, 60, 74],
+                  zero: '±0',
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -294,39 +314,11 @@ class HandResultOverlay extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  width: 40,
-                  child: Text(
-                    windNames[view.seatWind(i)],
-                    style: const TextStyle(color: Colors.white54),
-                  ),
-                ),
-                SizedBox(
-                  width: 130,
-                  child: Text(
-                    view.players[i].name,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                SizedBox(
-                  width: 80,
-                  child: Text(
-                    formatSignedPoints(result.scoreChanges[i], zero: ''),
-                    textAlign: TextAlign.right,
-                    style: TextStyle(color: signColor(result.scoreChanges[i])),
-                  ),
-                ),
-                SizedBox(
-                  width: 90,
-                  child: Text(
-                    '${result.scores[i]}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                ..._scoreCells(
+                  result,
+                  i,
+                  widths: const [40, 130, 80, 90],
+                  zero: '',
                 ),
               ],
             ),
@@ -336,18 +328,16 @@ class HandResultOverlay extends StatelessWidget {
   }
 }
 
-/// Mリーグ式ポイント表記(+50.3 / ▲12.0)
-String formatPt(double p) {
-  final abs = p.abs().toStringAsFixed(1);
-  return p >= 0 ? '+$abs' : '▲$abs';
-}
-
 /// 点数・ポイントの増減の色(プラス=緑、マイナス=赤、0=灰)。
-Color signColor(num v) => v > 0
-    ? const Color(0xFF81C784)
-    : v < 0
-    ? const Color(0xFFE57373)
-    : Colors.white38;
+/// ポイントは表示の単位(0.1)に丸めてから見る([formatPt] と揃える)。
+Color signColor(num v) {
+  final sign = v is double ? roundPt(v) : v;
+  return sign > 0
+      ? const Color(0xFF81C784)
+      : sign < 0
+      ? const Color(0xFFE57373)
+      : Colors.white38;
+}
 
 /// 1試合分のゲームスタッツ表(行=メンツ、列=pt/アガリ/リーチ/放銃)
 class StatsTable extends StatelessWidget {
@@ -366,12 +356,13 @@ class StatsTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ポイント順に並べる(同点は1試合目の起家に近い順=メンバー順)
-    final order = List.generate(4, (i) => i)
-      ..sort((a, b) {
-        final c = stats.points[b].compareTo(stats.points[a]);
-        return c != 0 ? c : a - b;
-      });
+    // 順位順。順位を持たない古いデータはポイント順(同点はメンバー順)
+    final order =
+        stats.ranking ??
+        (List.generate(4, (i) => i)..sort((a, b) {
+          final c = stats.points[b].compareTo(stats.points[a]);
+          return c != 0 ? c : a - b;
+        }));
 
     const headStyle = TextStyle(color: Colors.white54, fontSize: 12);
 
@@ -458,7 +449,7 @@ class GameResultOverlay extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            '${matchLabel ?? '第${view.history.length}試合'} 結果',
+            '${matchLabel ?? gameNumberLabel(view.history.length)} 結果',
             style: const TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
@@ -546,10 +537,15 @@ class ScoreboardOverlay extends StatelessWidget {
     final playing = view.phase != 'gameEnd';
     final rows = <(String, List<double>, GameStats, bool)>[
       for (var i = 0; i < view.history.length; i++)
-        ('第${i + 1}試合', view.history[i].points, view.history[i], false),
+        (
+          gameNumberLabel(i + 1),
+          view.history[i].points,
+          view.history[i],
+          false,
+        ),
       if (playing)
         (
-          '第${view.gameIndex}試合',
+          gameNumberLabel(view.gameIndex),
           view.currentStats.points,
           view.currentStats,
           true,

@@ -63,10 +63,8 @@ class _SeatState {
       calcLiveWaits(toCounts(hand), meldCounts, meldCount: melds.length);
 
   /// 見せ牌フリテン(自分の捨て牌に待ちがある)
-  bool get discardFuriten {
-    final set = discards.map((d) => Tile.normalize(d.tile)).toSet();
-    return waits.any(set.contains);
-  }
+  bool get discardFuriten =>
+      isDiscardFuriten(waits, discards.map((d) => d.tile));
 
   bool get isFuriten => tempFuriten || riichiFuriten || discardFuriten;
 }
@@ -411,7 +409,7 @@ class GameEngine {
       wallRemaining: _liveWall.length,
       currentSeat: _phase == 'playing' ? _current : -1,
       scores: scores,
-      doraIndicators: _doraIndicators.take(1 + _kanCount).toList(),
+      doraIndicators: _openDora,
       hand: List<int>.from(s.hand),
       drawnTile: seat == _current ? _currentDrawn : null,
       players: List.generate(4, (i) {
@@ -440,6 +438,9 @@ class GameEngine {
         wins: _byMember(_statWins),
         riichis: _byMember(_statRiichis),
         dealIns: _byMember(_statDealIns),
+        ranking: _memberRanking(
+          rankSeatsByScore([for (final s in _seats) s.score]),
+        ),
       ),
       memberNames: [for (var m = 0; m < 4; m++) _seats[_seatOfMember(m)].name],
       memberSeats: [for (var m = 0; m < 4; m++) _seatOfMember(m)],
@@ -494,6 +495,10 @@ class GameEngine {
     _paifuEvents.add({...event, 'event_order': _paifuOrder++});
   }
 
+  /// めくれている表ドラ表示牌(最初の1枚+カンの数)と、その下の裏ドラ表示牌
+  List<int> get _openDora => _doraIndicators.take(1 + _kanCount).toList();
+  List<int> get _openUra => _uraIndicators.take(1 + _kanCount).toList();
+
   /// カン成立後の新ドラ即めくり(表示と同じタイミングで記録する)
   void _paifuKanDora() {
     if (_kanCount < _doraIndicators.length) {
@@ -512,7 +517,7 @@ class GameEngine {
     final rec = paifuRecorder;
     if (rec == null || _paifuEvents.isEmpty) return;
     rec.onKyoku({
-      'round': '${_roundWind + 1}z$_kyoku',
+      'round': roundNotation(_roundWind, _kyoku),
       'honba_count': _honba,
       'reach_stick_count': _handStartSticks,
       'parent_player_id': _dealer,
@@ -617,6 +622,11 @@ class GameEngine {
   /// 席順の配列をメンバー順に並べ替える
   List<T> _byMember<T>(List<T> seatIndexed) => [
     for (var m = 0; m < 4; m++) seatIndexed[_seatOfMember(m)],
+  ];
+
+  /// 順位順の席番号を、順位順のメンバー番号にする
+  List<int> _memberRanking(List<int> seats) => [
+    for (final seat in seats) _seatMember[seat],
   ];
 
   /// 名前から現在の席を引く(再接続用)
@@ -756,6 +766,7 @@ class GameEngine {
         wins: _byMember(_statWins),
         riichis: _byMember(_statRiichis),
         dealIns: _byMember(_statDealIns),
+        ranking: _memberRanking(ranking),
       ),
     );
     _phase = 'gameEnd';
@@ -920,7 +931,7 @@ class GameEngine {
               _paifu({
                 'type': 'shominkan',
                 'actor_player_id': _current,
-                'tile': Tile.dbNotation(m.tiles.last),
+                'tile': Tile.dbNotation(m.addedTile),
                 'block': shominkanBlock(meld: m, actorSeat: _current),
               });
             }
@@ -1073,9 +1084,6 @@ class GameEngine {
           );
           _kanCount++;
           _checkPao(caller, _current, tileKind);
-          if (callerState.melds.where((m) => m.isKan).length == 4) {
-            callerState.paoSuukantsu = _current;
-          }
           if (_recordingPaifu) {
             _paifu({
               'type': 'daiminkan',
@@ -1106,8 +1114,8 @@ class GameEngine {
           afterCall = false;
           forbidden = [];
         } else if (act.type == 'pon') {
-          // 晒す2枚: 指定があればそれを、無ければ既定(赤温存)。
-          final expose = act.tiles.length == 2
+          // 晒す2枚: 候補にある指定ならそれを、無ければ既定(赤温存)。
+          final expose = isPonExpose(callerState.hand, tileKind, act.tiles)
               ? act.tiles
               : defaultPonExpose(callerState.hand, tileKind);
           final taken = [
@@ -1183,12 +1191,13 @@ class GameEngine {
     }
   }
 
-  /// 責任払いの成立チェック(3つ目の三元牌・4つ目の風牌を鳴かせた場合)
+  /// 責任払いの成立チェック(3つ目の三元牌・4つ目の風牌・4つ目の大明槓を鳴かせた場合)
   void _checkPao(int caller, int discarder, int calledKind) {
     final s = _seats[caller];
     final marks = paoMarks(s.melds, calledKind);
     if (marks.daisangen) s.paoDaisangen = discarder;
     if (marks.daisuushi) s.paoDaisuushi = discarder;
+    if (marks.suukantsu) s.paoSuukantsu = discarder;
   }
 
   // ---------------- プロンプト構築 ----------------
@@ -1231,29 +1240,17 @@ class GameEngine {
           }
         }
         if (s.riichi) {
-          // リーチ中の暗槓は次の3条件をすべて満たす場合のみ。
           // Mリーグ:「リーチ後の不正なカンは…チョンボとなる。」
-          // 1. ツモ牌での暗槓であること(送り槓禁止)
-          ankan.removeWhere((k) => k != Tile.normalize(drawn));
-          // 2. 待ちが変わらないこと
-          ankan.removeWhere((k) {
-            final reduced = List<int>.from(counts);
-            reduced[k] -= 4;
-            // 槓した4枚は副露側へ移る。s.waits と同じ基準で比較する。
-            final meldsAfter = List<int>.from(s.meldCounts)..[k] += 4;
-            final newWaits = calcLiveWaits(
-              reduced,
-              meldsAfter,
-              meldCount: s.melds.length + 1,
-            );
-            return newWaits.toString() != s.waits.toString();
-          });
-          // 3. 面子構成が変わらないこと
-          //    (4枚目を順子や雀頭にも使える形は、暗槓がその解釈を消すため不可)
-          ankan.removeWhere((k) {
-            final before = List<int>.from(counts)..[k] -= 1; // ツモ牌を除いた聴牌手
-            return !ankanKeepsComposition(before, k, s.waits);
-          });
+          ankan.removeWhere(
+            (k) => !riichiAnkanAllowed(
+              counts: counts,
+              meldCounts: s.meldCounts,
+              meldCount: s.melds.length,
+              kind: k,
+              drawnKind: Tile.normalize(drawn),
+              waits: s.waits,
+            ),
+          );
         }
       }
 
@@ -1310,7 +1307,11 @@ class GameEngine {
         final tile = action.tile;
         final inHand = s.hand.contains(tile) || tile == drawn;
         if (!inHand) break;
-        if (s.riichi && tile != drawn) break; // リーチ中はツモ切りのみ
+        if (s.riichi) {
+          // リーチ中はツモ切りのみ。手に同じ牌があっても「手出し」にはしない
+          if (tile != drawn) break;
+          return TurnAction.discard(tile, tsumogiri: true);
+        }
         final kind = Tile.normalize(tile);
         // 喰い替えは例外なく不可。切れる牌が残らない鳴きは候補に出していない
         // (chiTileOptions)ので、行き詰まることは無い
@@ -1344,18 +1345,14 @@ class GameEngine {
         }
       }
       s.hand = rest;
-      // 赤入りの暗槓は赤が表向きに見えるよう2枚目に置く
+      // 赤を表向き側に見せるのは表示の側(ankanFaceUp)が受け持つ
       taken.sort(Tile.compare);
-      final redIdx = taken.indexWhere(Tile.isRed);
-      if (redIdx >= 0) {
-        taken.insert(1, taken.removeAt(redIdx));
-      }
       s.melds.add(
         Meld(
           type: MeldType.ankan,
           tiles: taken,
           fromSeat: -1,
-          calledTile: taken[1],
+          calledTile: taken[0],
         ),
       );
     } else {
@@ -1530,10 +1527,8 @@ class GameEngine {
         seat: seat,
         dealer: _dealer,
         roundWind: _roundWind,
-        doraIndicators: _doraIndicators.take(1 + _kanCount).toList(),
-        uraIndicators: s.riichi
-            ? _uraIndicators.take(1 + _kanCount).toList()
-            : const [],
+        doraIndicators: _openDora,
+        uraIndicators: s.riichi ? _openUra : const [],
       ),
     );
   }
@@ -1571,7 +1566,7 @@ class GameEngine {
     _emitEvent('tsumo', seat);
     if (_recordingPaifu) {
       if (s.riichi) {
-        _paifuUraDora(_uraIndicators.take(1 + _kanCount).toList());
+        _paifuUraDora(_openUra);
       }
       _paifu(
         agariEvent(
@@ -1579,7 +1574,7 @@ class GameEngine {
           fromSeat: null,
           winTile: winTile,
           score: score,
-          label: _basePaymentLabel(score),
+          label: payout.label,
           declared: declared,
           points: changes[seat],
         ),
@@ -1592,7 +1587,7 @@ class GameEngine {
       winTile: winTile,
       score: score,
       points: declared, // 上段表示は供託を含まない申告点
-      label: _basePaymentLabel(score),
+      label: payout.label,
       hand: _sortedHand([...s.hand, winTile]),
       melds: List<Meld>.from(s.melds),
     );
@@ -1601,9 +1596,7 @@ class GameEngine {
       wins: [win],
       scoreChanges: changes,
       scores: scores,
-      uraIndicators: s.riichi
-          ? _uraIndicators.take(1 + _kanCount).toList()
-          : const [],
+      uraIndicators: s.riichi ? _openUra : const [],
       revealedHands: {seat: win.hand},
       dealerContinues: dealerContinuesAfter(dealer: _dealer, winners: [seat]),
     );
@@ -1664,7 +1657,7 @@ class GameEngine {
     _emitEvent('ron', winners.first);
     if (_recordingPaifu) {
       if (anyRiichiWinner) {
-        _paifuUraDora(_uraIndicators.take(1 + _kanCount).toList());
+        _paifuUraDora(_openUra);
       }
       for (final w in wins) {
         _paifu(
@@ -1685,9 +1678,7 @@ class GameEngine {
       wins: wins,
       scoreChanges: changes,
       scores: scores,
-      uraIndicators: anyRiichiWinner
-          ? _uraIndicators.take(1 + _kanCount).toList()
-          : const [],
+      uraIndicators: anyRiichiWinner ? _openUra : const [],
       revealedHands: revealed,
       dealerContinues: dealerContinuesAfter(dealer: _dealer, winners: winners),
     );
@@ -1732,12 +1723,4 @@ class GameEngine {
   }
 
   List<int> _sortedHand(List<int> tiles) => tiles..sort(Tile.compare);
-
-  String _basePaymentLabel(WinScore score) => calcPayment(
-    score: score,
-    isDealer: false,
-    isTsumo: false,
-    honba: 0,
-    riichiSticks: 0,
-  ).label;
 }

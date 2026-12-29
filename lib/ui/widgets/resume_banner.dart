@@ -1,31 +1,54 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../session/suspend.dart';
+import '../../session/suspend_store.dart';
 
-/// 「中断した対局がある」の帯(復帰/破棄ボタン付き)。
+/// 「中断した対局がある」の帯(復帰/破棄ボタン付き)。保存が無ければ何も出さない。
 /// 部屋を作るロビー(ネット対戦・ソロ共用)と、通信対戦の無いビルドのホーム画面の両方で使う。
-class ResumeBanner extends StatelessWidget {
-  final SuspendedHostGame saved;
-  final VoidCallback onResume;
-  final VoidCallback onDiscard;
+/// ホーム画面は対局中も残っているので、保存・破棄のたびに読み直す
+/// (読み直さないと、復帰した後や次の中断の後に古い対局を出してしまう)。
+class ResumeBanner extends StatefulWidget {
+  final void Function(SuspendedHostGame saved) onResume;
 
-  const ResumeBanner({
-    super.key,
-    required this.saved,
-    required this.onResume,
-    required this.onDiscard,
-  });
+  const ResumeBanner({super.key, required this.onResume});
+
+  @override
+  State<ResumeBanner> createState() => _ResumeBannerState();
+}
+
+class _ResumeBannerState extends State<ResumeBanner> {
+  SuspendedHostGame? _saved;
+
+  @override
+  void initState() {
+    super.initState();
+    SuspendStore.hostRevision.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    SuspendStore.hostRevision.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final saved = await SuspendStore.loadHost();
+    if (mounted) setState(() => _saved = saved);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final saved = _saved;
+    if (saved == null) return const SizedBox.shrink();
     return SuspendedGameCard(
       title: '中断した対局: ${saved.roomName}',
       subtitle:
           '${saved.savedAt.month}/${saved.savedAt.day} '
           '${saved.savedAt.hour}:${saved.savedAt.minute.toString().padLeft(2, '0')} 中断'
           '${saved.guestNames.isEmpty ? '' : ' / 合流待ち: ${saved.guestNames.join('、')}'}',
-      onResume: onResume,
-      onDiscard: onDiscard,
+      onResume: () => widget.onResume(saved),
+      onDiscard: SuspendStore.clearHost,
     );
   }
 }

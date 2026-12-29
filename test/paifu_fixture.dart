@@ -39,7 +39,10 @@ void buildPaifuFixture(String path) {
     CREATE TABLE agari_event (event_id INTEGER, actor_player_id INTEGER, target_player_id INTEGER,
       revenue_points INTEGER, agari_points INTEGER, agari_tile TEXT, agari_waiting_type TEXT,
       fu INTEGER, han INTEGER, is_called INTEGER, is_menzen INTEGER, is_yakuman INTEGER,
-      description TEXT);
+      description TEXT,
+      -- リーチ棒1本込みの和了
+      kyotaku_points INTEGER GENERATED ALWAYS AS
+        (CASE WHEN revenue_points IN (12000, 10300) THEN 1000 ELSE 0 END) VIRTUAL);
     CREATE TABLE agari_yaku (agari_event_id INTEGER, yaku_name_id INTEGER, han INTEGER);
     CREATE TABLE yaku_name (id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE ryukyoku_event (event_id INTEGER, reason TEXT);

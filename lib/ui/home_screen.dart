@@ -5,8 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../engine/models.dart';
 import '../features.dart';
 import '../session/local_session.dart';
-import '../session/suspend.dart';
-import '../session/suspend_store.dart';
 import 'solo_resume.dart';
 import 'widgets/fold_layout.dart';
 import 'widgets/resume_banner.dart';
@@ -33,9 +31,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final TextEditingController _nameController;
-
-  /// 中断したソロ対局(通信対戦の無いビルドだけ。あるビルドでは「部屋を作る」のロビーが出す)
-  SuspendedHostGame? _saved;
 
   /// 動作確認用: --dart-define=AUTOSTART_SOLO=true でソロ対局を自動開始
   static const bool _autostartSolo = bool.fromEnvironment('AUTOSTART_SOLO');
@@ -65,11 +60,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _nameController = TextEditingController(text: PlayerPrefs.name);
     // 牌譜DBの更新有無を起動後1回だけ確認(DBなし・オフラインなら何もしない)
     if (Features.localFiles) unawaited(PaifuUpdateCheck.runOnce());
-    if (!Features.netPlay) {
-      SuspendStore.loadHost().then((saved) {
-        if (mounted && saved != null) setState(() => _saved = saved);
-      });
-    }
     if (_autostartSolo) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _startSolo());
     }
@@ -198,9 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Text(
-                    Features.netPlay
-                        ? 'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)'
-                        : 'ブラウザ版: CPU3人と打つ四人打ちリーチ麻雀(Mリーグルール)',
+                    Features.tagline,
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white54),
                   ),
@@ -226,17 +214,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                if (!Features.netPlay && _saved != null)
+                // 通信対戦のあるビルドでは「部屋を作る」のロビーが出す
+                if (!Features.netPlay)
                   // 縦長・幅の狭い画面では画面幅に合わせる
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 560),
                     child: ResumeBanner(
-                      saved: _saved!,
-                      onResume: () => resumeSoloGame(context, _saved!),
-                      onDiscard: () async {
-                        await SuspendStore.clearHost();
-                        if (mounted) setState(() => _saved = null);
-                      },
+                      onResume: (saved) => resumeSoloGame(context, saved),
                     ),
                   ),
                 Wrap(

@@ -2,9 +2,9 @@
 // プラグインの PeripheralManager / CentralManager を偽物に差し替え、
 // 1台のペリフェラル(卓)と複数のセントラル(参加者)を「空中」でつなぐ。
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:bluetooth_low_energy/bluetooth_low_energy.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/resume.dart';
@@ -17,6 +17,7 @@ import 'package:mahjong_taku/net/ble_transport.dart';
 import 'package:mahjong_taku/net/client.dart';
 import 'package:mahjong_taku/net/framing.dart';
 import 'package:mahjong_taku/net/host.dart';
+import 'package:mahjong_taku/net/protocol.dart';
 
 class FakePeer implements BluetoothLowEnergyPeer, Central, Peripheral {
   @override
@@ -740,5 +741,90 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     unawaited(resumedBle.stop());
     await settle(3);
+  });
+
+  // 部屋は対局中で、観戦が許可された参加者の画面(席を選ぶダイアログ)まで進める
+  Future<BleHost> openSpectateDialog(WidgetTester tester, FakeAir air) async {
+    SharedPreferences.setMockInitialValues({});
+    // mDNS のプラグインはテストに無い。開始は失敗(アプリは無視する)、停止は成功させる
+    const mdns = MethodChannel('fr.skyost.bonsoir');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(mdns, (call) async {
+      if (call.method != 'discovery.stop') throw MissingPluginException();
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(mdns, null));
+    final host = BleHost(
+      onChannel: (channel) {
+        channel.send(encodeMsg('spectatePending'));
+        channel.send(
+          encodeMsg('spectateOffer', {
+            'players': [
+              {'name': 'P1', 'cpu': false},
+            ],
+          }),
+        );
+      },
+      manager: () => air.peripheralManager,
+    );
+    await host.start(roomName: '卓');
+    final cm = air.addCentral('00000000-0000-0000-0000-000000000031');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: JoinScreen(
+          playerName: '客',
+          bleBrowser: BleBrowser(manager: () => cm),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('卓'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('どの席を観戦しますか?'), findsOneWidget);
+    return host;
+  }
+
+  /// 購読の取り消しは疑似時計の外で完了するので、実時間も進める
+  Future<void> drain(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+  }
+
+  testWidgets('観戦する席を選ばずに閉じたら、部屋を探す画面にすぐ戻り、探し直す', (tester) async {
+    final air = FakeAir();
+    final host = await openSpectateDialog(tester, air);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump(const Duration(milliseconds: 400));
+    // 切断の後片付けを待たずに戻る
+    expect(find.text('部屋に入る'), findsOneWidget);
+    await drain(tester);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('卓'), findsOneWidget);
+    expect(find.text('部屋が閉じられました'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    unawaited(host.stop());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('観戦をやめた直後に画面を閉じても、例外にならない', (tester) async {
+    final air = FakeAir();
+    final host = await openSpectateDialog(tester, air);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    await drain(tester);
+    expect(tester.takeException(), isNull);
+    unawaited(host.stop());
+    await tester.pump(const Duration(seconds: 3));
   });
 }

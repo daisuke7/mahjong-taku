@@ -108,6 +108,23 @@ void main() {
       expect(widgets.length, 4);
       expect(widgets.where((w) => w.sideways).length, 2);
     });
+
+    testWidgets('加槓で加えた赤は、横向きの2枚の側に出る', (tester) async {
+      final widgets = await pumpMeld(
+        tester,
+        const Meld(
+          type: MeldType.kakan,
+          tiles: [13, 13, 13, Tile.red5p],
+          fromSeat: 2,
+          calledTile: 13,
+        ),
+      );
+      expect(widgets.where((w) => w.sideways).map((w) => w.tile), [
+        Tile.red5p,
+        13,
+      ]);
+      expect(widgets.where((w) => !w.sideways).map((w) => w.tile), [13, 13]);
+    });
   });
 
   testWidgets('鳴かれた牌は河に表示されない', (tester) async {

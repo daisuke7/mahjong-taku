@@ -229,6 +229,62 @@ void main() {
       {'lib/bench/jev_report.dart'},
       '割合の表記は percentLabel だけ',
     ),
+    (
+      RegExp(r"\+ 1\}z\$|round\.substring\("),
+      {'lib/engine/kyoku_progress.dart'},
+      '局の表記(2z3)の書き読みは roundNotation / parseRound だけ',
+    ),
+    (
+      RegExp(r"^(?!\s*//).*\(責任払い\)'", multiLine: true),
+      {'lib/engine/payout.dart'},
+      '責任払いの名称は winPayout だけが付ける',
+    ),
+    (
+      RegExp(r'isKan\)\.length == 4'),
+      {'lib/engine/payout.dart'},
+      '四槓子の包の判定は paoMarks だけ',
+    ),
+    (
+      RegExp(r'\bankanKeepsComposition\('),
+      {'lib/engine/hand.dart'},
+      'リーチ後の暗槓の条件は riichiAnkanAllowed だけ',
+    ),
+    (
+      RegExp(r'\(dora? - base \+ 8\) % 9|\(d - base \+ 8\) % 9'),
+      {'lib/engine/tile.dart'},
+      'ドラ → 表示牌の逆算は Tile.indicatorFromDora だけ',
+    ),
+    (RegExp(r"倍役満'"), {'lib/engine/score.dart'}, '役満の名称は yakumanLabel だけ'),
+    (
+      RegExp(r"\|\$\{?round|\}\|\$_?honba"),
+      {'lib/paifu/favorite_store.dart'},
+      '局のお気に入りキーは FavoriteStore.keyOf だけ',
+    ),
+    (
+      RegExp(r"^(?!\s*//).*'第\$\{?[\w.+ ]+\}?試合", multiLine: true),
+      {'lib/engine/display_text.dart'},
+      '「第N試合」は gameNumberLabel だけ',
+    ),
+    (
+      RegExp(r"'▲\$"),
+      {'lib/engine/display_text.dart'},
+      'ポイントの表記(▲)は formatPt だけ',
+    ),
+    (
+      RegExp(r'isAllLastEnd &&'),
+      {'lib/record/record_engine.dart'},
+      '手動記録の半荘終了の判定は RecordEngine.isGameOver だけ',
+    ),
+    (
+      RegExp(r'でつながる四人打ち'),
+      {'lib/features.dart'},
+      'アプリの一言説明は Features.tagline だけ',
+    ),
+    (
+      RegExp(r'SuspendStore\.loadHost\('),
+      {'lib/ui/widgets/resume_banner.dart'},
+      '中断した対局の読み込みは ResumeBanner だけ',
+    ),
   ];
 
   final files = Directory('lib')

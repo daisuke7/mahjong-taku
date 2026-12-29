@@ -546,4 +546,66 @@ void main() {
       expect(find.text('アガリ'), findsOneWidget);
     });
   }
+
+  // 点数の列(風・名前・増減・点数)は流局と和了で共用。幅と 0 の出し方だけが違う
+  for (final (type, widths, zero) in [
+    ('draw', [34.0, 100.0, 60.0, 74.0], '±0'),
+    ('win', [40.0, 130.0, 80.0, 90.0], ''),
+  ]) {
+    testWidgets('点数の列の内容・幅・色: $type', (tester) async {
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final result = HandResult(
+        type: type,
+        wins: const [],
+        scoreChanges: const [-1000, 1000, 0, 0],
+        scores: const [24000, 26000, 25100, 24900],
+        dealerContinues: false,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                HandResultOverlay(
+                  view: _viewWith(result),
+                  acked: false,
+                  onAdvance: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final expected = [
+        ('東', 'P0', '-1000', '24000', const Color(0xFFE57373)),
+        ('南', 'P1', '+1000', '26000', const Color(0xFF81C784)),
+        ('西', 'P2', zero, '25100', Colors.white38),
+        ('北', 'P3', zero, '24900', Colors.white38),
+      ];
+      for (final (wind, name, change, score, color) in expected) {
+        final row = find
+            .ancestor(of: find.text(name), matching: find.byType(Row))
+            .first;
+        final cells = tester
+            .widgetList<SizedBox>(
+              find.descendant(of: row, matching: find.byType(SizedBox)),
+            )
+            .where((b) => b.child is Text)
+            .toList();
+        expect(cells.map((b) => b.width), widths);
+        final texts = [for (final b in cells) b.child! as Text];
+        expect(texts.map((t) => t.data), [wind, name, change, score]);
+        expect(texts.map((t) => t.textAlign), [
+          null,
+          null,
+          TextAlign.right,
+          TextAlign.right,
+        ]);
+        expect(texts[2].style!.color, color);
+        expect(texts[3].style!.fontWeight, FontWeight.w600);
+      }
+    });
+  }
 }

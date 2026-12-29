@@ -147,7 +147,7 @@ class _RankGrid extends StatelessWidget {
         _Cell(
           _diffText(e),
           style: TextStyle(
-            color: e.isSelf
+            color: e.isSelf || e.diff == 0
                 ? Colors.white38
                 : (e.diff > 0
                       ? const Color(0xFFEF9A9A)

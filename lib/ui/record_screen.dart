@@ -65,10 +65,21 @@ class _RecordSetupScreenState extends State<RecordSetupScreen> {
     ];
     final scores = _isFresh
         ? List.filled(4, mleagueStartScore)
-        : [
-            for (final c in _scores)
-              int.tryParse(c.text.trim()) ?? mleagueStartScore,
-          ];
+        : [for (final c in _scores) int.tryParse(c.text.trim()) ?? 0];
+    final total = scores.fold(_sticks * 1000, (a, b) => a + b);
+    if (total != mleagueTotalScore || scores.any((s) => s % 100 != 0)) {
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '持ち点と供託の合計が $mleagueTotalScore 点になりません'
+              '(いま $total 点。100点単位で入力)',
+            ),
+          ),
+        );
+      return;
+    }
     final engine = RecordEngine(
       names: names,
       roundWind: _roundWind,
@@ -285,16 +296,45 @@ class _RecordScreenState extends State<RecordScreen> {
 
   // ---------------- 操作 ----------------
 
-  void _run(void Function() op) {
+  /// 操作を実行する。断られたら理由を出して false。
+  bool _run(void Function() op) {
+    var done = true;
     try {
       op();
     } on StateError catch (e) {
+      done = false;
       _toast(e.message);
     }
     // 局が終わっていない状態では結果画面の一時クローズを解除しておく
     // (次に局が終わったとき結果が必ず表示されるように)
     if (eng.phase != 'ended') _resultHidden = false;
     setState(() {});
+    return done;
+  }
+
+  /// パレットの [tile] を押しても断られるか(灰色にする)。
+  /// 目安の表示で、実際に断るのはエンジン。
+  bool _paletteBlocked(int tile) {
+    if (_fillEventIndex != null) {
+      // 後で手から出た牌が、その「?」だったことがある
+      final s = eng.seats[eng.events[_fillEventIndex!].seat];
+      if (s.known.contains(tile) || s.resolved.contains(tile)) return false;
+    } else if (_editSeat != null) {
+      // 手牌に1枚足す
+    } else if (_doraAdding || eng.phase == 'dora') {
+      return eng.tileLimitProblem(
+            Tile.indicatorFromDora(tile),
+            asIndicator: true,
+          ) !=
+          null;
+    } else if (_kanSelecting) {
+      return eng.kindSeenElsewhere(Tile.normalize(tile));
+    } else if (eng.phase == 'discard' &&
+        (eng.isDrawnTile(tile) ||
+            eng.seats[eng.currentSeat].known.contains(tile))) {
+      return false;
+    }
+    return eng.tileLimitProblem(tile) != null;
   }
 
   void _toast(String msg) {
@@ -312,29 +352,25 @@ class _RecordScreenState extends State<RecordScreen> {
     if (_fillEventIndex != null) {
       if (tile == null) return;
       final idx = _fillEventIndex!;
-      _fillEventIndex = null;
-      _run(() => eng.resolveUnknown(idx, tile));
+      if (_run(() => eng.resolveUnknown(idx, tile))) {
+        setState(() => _fillEventIndex = null);
+      }
       return;
     }
     if (_editSeat != null) {
       if (tile == null) return;
-      _run(() => eng.editHand(_editSeat!, [tile]));
+      _run(() => eng.addHandTile(_editSeat!, tile));
       return;
     }
     if (_doraAdding) {
       if (tile == null) return;
-      _doraAdding = false;
-      _run(() => eng.tapDora(tile));
+      if (_run(() => eng.tapDora(tile))) setState(() => _doraAdding = false);
       return;
     }
     if (_kanSelecting) {
       if (tile == null) return;
       _kanSelecting = false;
-      final kind = Tile.normalize(tile);
-      final hasPon = eng.seats[eng.currentSeat].melds.any(
-        (m) => !m.isRun && !m.isKan && Tile.normalize(m.calledTile) == kind,
-      );
-      _run(() => hasPon ? eng.kakan(kind) : eng.ankan(kind));
+      _run(() => eng.selfKan(Tile.normalize(tile)));
       return;
     }
     switch (eng.phase) {
@@ -346,10 +382,7 @@ class _RecordScreenState extends State<RecordScreen> {
       case 'discard':
         if (eng.seats[eng.currentSeat].riichi) {
           // リーチ中はツモ切りのみ(手出しはありえない)
-          if (tile != null &&
-              !eng.drawnUnknown &&
-              eng.drawnTile != null &&
-              Tile.normalize(tile) != Tile.normalize(eng.drawnTile!)) {
+          if (tile != null && !eng.drawnUnknown && !eng.isDrawnTile(tile)) {
             _toast('リーチ中はツモ切りのみ(和了は[ツモ]・暗槓は[カン])');
             return;
           }
@@ -357,14 +390,14 @@ class _RecordScreenState extends State<RecordScreen> {
           return;
         }
         final riichi = _riichiArmed;
-        _riichiArmed = false;
         // ツモ牌と同じ牌のタップ=ツモ切り(連続2タップのショートカット)
-        final tsumogiri =
-            tile != null &&
-            !eng.drawnUnknown &&
-            eng.drawnTile != null &&
-            Tile.normalize(tile) == Tile.normalize(eng.drawnTile!);
-        _run(() => eng.discard(tile, riichi: riichi, tsumogiri: tsumogiri));
+        final tsumogiri = eng.isDrawnTile(tile);
+        // 断られたときは、選び直せるようリーチの指定を残す
+        if (_run(
+          () => eng.discard(tile, riichi: riichi, tsumogiri: tsumogiri),
+        )) {
+          setState(() => _riichiArmed = false);
+        }
       case 'exhausted':
         _toast('山が無い — ロンか流局を選んで');
       case 'ended':
@@ -384,7 +417,11 @@ class _RecordScreenState extends State<RecordScreen> {
     final lastTile = eng.lastDiscardInfo?.tile;
     var red = false;
     final kind = lastTile == null ? -1 : Tile.normalize(lastTile);
-    if (kind >= 0 && !Tile.isHonor(kind) && Tile.number(kind) == 5) {
+    // 赤5は各色1枚。切られた牌か他の場所に見えていれば、晒した2枚には無い
+    if (kind >= 0 &&
+        !Tile.isHonor(kind) &&
+        Tile.number(kind) == 5 &&
+        !eng.redSeenElsewhere(seat, Tile.redOf(kind))) {
       final r = await _ask2('晒した2枚に赤5は入っている?', '赤入り', '赤なし');
       if (r == null) return;
       red = r;
@@ -403,7 +440,20 @@ class _RecordScreenState extends State<RecordScreen> {
       _toast('字牌はチーできない');
       return;
     }
-    final options = allChiForms(kind); // 形と赤5変種の列挙(対戦側と同モジュール)
+    final caller = (eng.lastDiscardInfo!.seat + 1) % 4;
+    final known = eng.seats[caller].known;
+    // 形と赤5変種の列挙(対戦側と同モジュール)。もう残っていない牌を使う形は除く
+    final options = [
+      for (final o in allChiForms(kind))
+        if (o.every(
+          (t) => known.contains(t) || eng.tileLimitProblem(t) == null,
+        ))
+          o,
+    ];
+    if (options.isEmpty) {
+      _toast('チーに使う牌が残っていません。前の入力を確認してください');
+      return;
+    }
     final picked = await showDialog<List<int>>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -613,7 +663,7 @@ class _RecordScreenState extends State<RecordScreen> {
     eng.archives[idx].events = List.of(sub.events);
     eng.exportedKyokus[idx] = sub.exportKyokuJson();
     await _save(settle: false);
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   Future<int?> _pickSeat(String title) {
@@ -696,7 +746,7 @@ class _RecordScreenState extends State<RecordScreen> {
         children: [
           for (final (key, label) in [
             ('dora', '新ドラを入力(カン後など)'),
-            ('ryukyoku', '流局にする'),
+            if (eng.phase == 'exhausted') ('ryukyoku', '流局にする'),
             if (eng.archives.isNotEmpty) ('backfill', '前の局の穴を埋める'),
             ('finish', '試合終了として保存(順位精算)'),
             ('stop', '記録を保存して終了'),
@@ -1193,8 +1243,7 @@ class _RecordScreenState extends State<RecordScreen> {
               Expanded(
                 child: _TilePalette(
                   onTap: _onPalette,
-                  countOf: eng.visibleCount,
-                  redSeen: eng.redSeen,
+                  blocked: _paletteBlocked,
                 ),
               ),
               if (!widget.backfill) ...[
@@ -1211,6 +1260,8 @@ class _RecordScreenState extends State<RecordScreen> {
   Widget _actionButtons() {
     final discard = eng.phase == 'discard';
     final react = eng.canReactToLastDiscard;
+    // 鳴いた直後はツモ牌が無いので、打牌(パレットから)だけ
+    final drawn = discard && eng.hasDrawn;
     final myRiichi = discard && eng.seats[eng.currentSeat].riichi;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1221,7 +1272,7 @@ class _RecordScreenState extends State<RecordScreen> {
               flex: 2,
               child: _action(
                 'ツモ切り',
-                discard ? _onTsumogiriButton : null,
+                drawn ? _onTsumogiriButton : null,
                 color: const Color(0xFF1E5A2E),
               ),
             ),
@@ -1229,7 +1280,7 @@ class _RecordScreenState extends State<RecordScreen> {
             Expanded(
               child: _action(
                 _riichiArmed ? 'リーチ中止' : 'リーチ',
-                discard && !myRiichi
+                drawn && !myRiichi
                     ? () => setState(() => _riichiArmed = !_riichiArmed)
                     : null,
                 color: _riichiArmed
@@ -1241,7 +1292,7 @@ class _RecordScreenState extends State<RecordScreen> {
             Expanded(
               child: _action(
                 '流局',
-                eng.phase == 'exhausted' || react ? _onRyukyoku : null,
+                eng.phase == 'exhausted' ? _onRyukyoku : null,
               ),
             ),
           ],
@@ -1253,13 +1304,13 @@ class _RecordScreenState extends State<RecordScreen> {
               child: _action('ロン', react || eng.canChankan ? _onRon : null),
             ),
             const SizedBox(width: 3),
-            Expanded(child: _action('ツモ', discard ? _onTsumo : null)),
+            Expanded(child: _action('ツモ', drawn ? _onTsumo : null)),
             const SizedBox(width: 3),
             Expanded(child: _action('ポン', react ? _onPon : null)),
             const SizedBox(width: 3),
             Expanded(child: _action('チー', react ? _onChi : null)),
             const SizedBox(width: 3),
-            Expanded(child: _action('カン', react || discard ? _onKan : null)),
+            Expanded(child: _action('カン', react || drawn ? _onKan : null)),
           ],
         ),
       ],
@@ -1352,43 +1403,51 @@ class _RecordScreenState extends State<RecordScreen> {
                     style: const TextStyle(color: Colors.white, fontSize: 12),
                   ),
                 const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (var i = 0; i < 4; i++)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Column(
-                          children: [
-                            Text(
-                              eng.names[i],
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 10,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Column(
+                            children: [
+                              Text(
+                                eng.names[i],
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                ),
                               ),
-                            ),
-                            Text(
-                              '${r.endScores[i]}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
+                              Text(
+                                '${r.endScores[i]}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                            Text(
-                              formatSignedPoints(r.scoreChanges[i], zero: '+0'),
-                              style: TextStyle(
-                                color: signColor(r.scoreChanges[i]),
-                                fontSize: 10,
+                              Text(
+                                formatSignedPoints(
+                                  r.scoreChanges[i],
+                                  zero: '±0',
+                                ),
+                                style: TextStyle(
+                                  color: signColor(r.scoreChanges[i]),
+                                  fontSize: 10,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                // 幅の狭い画面では 2 段に折り返す
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  runSpacing: 4,
                   children: [
                     TextButton(
                       onPressed: () => _run(eng.undo),
@@ -1400,10 +1459,7 @@ class _RecordScreenState extends State<RecordScreen> {
                       child: const Text('牌を埋める'),
                     ),
                     const SizedBox(width: 8),
-                    // 南4局(以降)で親が流れたら半荘終了(西入は無い)。
-                    // 親の連荘(和了・テンパイ)は規定により強制
-                    // (Mリーグにアガリやめ・テンパイやめは無い)。
-                    if (!(eng.isAllLastEnd && !r.dealerContinues)) ...[
+                    if (!eng.isGameOver) ...[
                       FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF2E7D32),
@@ -1438,14 +1494,11 @@ class _RecordScreenState extends State<RecordScreen> {
 
 class _TilePalette extends StatelessWidget {
   final void Function(int? tile) onTap;
-  final int Function(int kind) countOf;
-  final bool Function(int red) redSeen;
 
-  const _TilePalette({
-    required this.onTap,
-    required this.countOf,
-    required this.redSeen,
-  });
+  /// もう記録できない牌か(灰色にする。押すと [onTap] の側が理由を出す)
+  final bool Function(int tile) blocked;
+
+  const _TilePalette({required this.onTap, required this.blocked});
 
   @override
   Widget build(BuildContext context) {
@@ -1483,14 +1536,10 @@ class _TilePalette extends StatelessWidget {
   }
 
   Widget _tileButton(int tile, double w) {
-    final used = Tile.isRed(tile)
-        ? (redSeen(tile) ? 1 : 0)
-        : countOf(Tile.normalize(tile));
-    final exhausted = Tile.isRed(tile) ? used >= 1 : used >= 4;
     return GestureDetector(
       onTap: () => onTap(tile),
       child: Opacity(
-        opacity: exhausted ? 0.25 : 1,
+        opacity: blocked(tile) ? 0.25 : 1,
         child: TileWidget(tile: tile, width: w),
       ),
     );
@@ -1576,9 +1625,17 @@ class _WinFillScreenState extends State<_WinFillScreen> {
 
   void _onPalette(int? tile) {
     if (tile == null) return;
+    final full = _uraMode ? _ura.length >= eng.uraLimit : _complete;
+    final problem = _limitProblem(tile);
+    if (!full && problem != null) {
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
     setState(() {
       if (_uraMode) {
-        if (_ura.length < 5) _ura.add(tile);
+        if (_ura.length < eng.uraLimit) _ura.add(tile);
       } else if (_tiles.length < _capacity) {
         _tiles.add(tile);
         _tiles.sort(Tile.compare);
@@ -1586,88 +1643,94 @@ class _WinFillScreenState extends State<_WinFillScreen> {
     });
   }
 
-  int _extraCount(int kind) {
-    // パレットのグレーアウト: 場に見えている分 + この画面で足した分。
-    // ただし元々knownだった牌は場の集計に含まれているので二重に数えない。
-    final known = eng.seats[widget.seat].known;
-    var extra = 0;
-    void count(List<int> ts) {
-      for (final t in ts) {
-        if (Tile.normalize(t) == kind) extra++;
-      }
-    }
-
-    count(_tiles);
-    count(_ura);
-    var base = eng.visibleCount(kind);
-    for (final t in known) {
-      if (Tile.normalize(t) == kind) base--;
-    }
-    return base + extra;
-  }
-
-  bool _redSeenHere(int red) {
-    if (_tiles.contains(red) || _ura.contains(red)) return true;
-    if (eng.seats[widget.seat].known.contains(red)) return false;
-    return eng.redSeen(red);
-  }
+  /// 場に見えている分と、この画面で写した分を合わせて、もう1枚足せない理由
+  String? _limitProblem(int tile) => eng.tileLimitProblem(
+    tile,
+    handOf: widget.seat,
+    copied: [..._tiles, ..._ura],
+  );
 
   Future<void> _manual() async {
     final c1 = TextEditingController();
     final c2 = TextEditingController();
     final isDealer = widget.seat == eng.dealer;
+    int? valueOf(TextEditingController c) => int.tryParse(c.text.trim());
+    var invalid = false;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF14401F),
-        title: Text(
-          widget.isTsumo ? 'ツモの支払いを手動入力' : 'ロンの申告点を手動入力',
-          style: const TextStyle(color: Colors.white, fontSize: 14),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: c1,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                labelText: widget.isTsumo
-                    ? (isDealer ? '全員の支払い(例 4000)' : '子の支払い(例 2000)')
-                    : '申告点(例 8000)',
-                labelStyle: const TextStyle(
-                  color: Colors.white54,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-            if (widget.isTsumo && !isDealer)
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          backgroundColor: const Color(0xFF14401F),
+          title: Text(
+            widget.isTsumo ? 'ツモの支払いを手動入力' : 'ロンの申告点を手動入力',
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               TextField(
-                controller: c2,
+                controller: c1,
                 keyboardType: TextInputType.number,
                 style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(
-                  labelText: '親の支払い(例 3900)',
-                  labelStyle: TextStyle(color: Colors.white54, fontSize: 12),
+                decoration: InputDecoration(
+                  labelText: widget.isTsumo
+                      ? (isDealer ? '全員の支払い(例 4000)' : '子の支払い(例 2000)')
+                      : '本場・供託を除いた点(例 8000)',
+                  labelStyle: const TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                  ),
                 ),
               ),
+              if (widget.isTsumo && !isDealer)
+                TextField(
+                  controller: c2,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(
+                    labelText: '親の支払い(例 4000)',
+                    labelStyle: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ),
+              if (invalid)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    '点数表に無い点数です(本場・供託は自動で足します)',
+                    style: TextStyle(color: Color(0xFFEF9A9A), fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('キャンセル'),
+            ),
+            TextButton(
+              onPressed: () {
+                final valid = isScoreTablePayment(
+                  isDealer: isDealer,
+                  isTsumo: widget.isTsumo,
+                  ron: valueOf(c1),
+                  child: valueOf(c1),
+                  dealer: valueOf(c2),
+                );
+                if (valid) {
+                  Navigator.pop(context, true);
+                } else {
+                  setDialog(() => invalid = true);
+                }
+              },
+              child: const Text('確定'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('キャンセル'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('確定'),
-          ),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
-    final v1 = int.tryParse(c1.text.trim()) ?? 0;
-    final v2 = int.tryParse(c2.text.trim());
+    final v1 = valueOf(c1);
+    final v2 = valueOf(c2);
     Navigator.pop(
       context,
       widget.isTsumo
@@ -1785,8 +1848,7 @@ class _WinFillScreenState extends State<_WinFillScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: _TilePalette(
                     onTap: _onPalette,
-                    countOf: _extraCount,
-                    redSeen: _redSeenHere,
+                    blocked: (tile) => _limitProblem(tile) != null,
                   ),
                 ),
               ),

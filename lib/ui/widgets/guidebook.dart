@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../engine/score.dart';
 import '../../engine/tile.dart';
+import '../../features.dart';
 import 'fold_layout.dart';
 import 'scroll_hint.dart';
 import 'tile_widget.dart';
@@ -1235,7 +1236,7 @@ class AboutPage extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)',
+              Features.tagline,
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white70, fontSize: 14),
             ),

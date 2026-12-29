@@ -9,8 +9,14 @@
 /// 「その人の手にあった牌」の集合(resolved)として貯める。保存時に配牌
 /// イベントへ割り付ける(あふれた分は不明ツモの中身へ順に割り当てる)。
 /// 点数・役・親移動・積み棒はすべてMリーグルール実装(engine部品)が自動処理。
+///
+/// 対戦エンジンなら起こり得ない操作(リーチ後の鳴き・喰い替え・フリテンのロンなど)は、
+/// 入力の誤りとして操作のメソッドが [StateError] で断る。畳み込み([_apply])では
+/// 調べないので、以前に保存したイベント列はそのまま読める。
 library;
 
+import '../engine/hand.dart';
+import '../engine/kuikae.dart';
 import '../engine/kyoku_progress.dart';
 import '../engine/meld.dart';
 import '../engine/models.dart' show relativeSeatOf;
@@ -20,21 +26,6 @@ import '../engine/payout.dart';
 import '../engine/score.dart';
 import '../engine/tile.dart';
 import '../engine/yaku.dart';
-
-/// ドラ牌そのもの → ドラ表示牌([Tile.doraFromIndicator] の逆変換)。
-/// 放送グラフィックはドラ牌そのものを表示するため、入力はドラで受けて
-/// DB保存用の表示牌へ内部で戻す。
-int indicatorFromDora(int dora) {
-  final d = Tile.normalize(dora);
-  if (d < 27) {
-    final base = (d ~/ 9) * 9;
-    return base + (d - base + 8) % 9;
-  }
-  if (d >= Tile.east && d <= Tile.north) {
-    return Tile.east + (d - Tile.east + 3) % 4;
-  }
-  return Tile.haku + (d - Tile.haku + 2) % 3;
-}
 
 /// 記録イベント。typeごとに使うフィールドが違う(JSONライクな可変体)。
 /// - dora: tile=ドラ牌そのもの
@@ -126,6 +117,14 @@ class RecEvent {
   );
 }
 
+String _roundHonba(int roundWind, int kyokuNum, int honba) => kyokuLabel(
+  roundWind,
+  kyokuNum,
+  honba: honba,
+  alwaysHonba: true,
+  honbaSep: ' ',
+);
+
 /// 確定済みの1局(遡り編集用のアーカイブ)。
 /// [events] は保存時のイベント列で、後埋め編集で書き換わる。
 class RecKyokuArchive {
@@ -145,13 +144,7 @@ class RecKyokuArchive {
     required this.events,
   });
 
-  String get label => kyokuLabel(
-    roundWind,
-    kyokuNum,
-    honba: honba,
-    alwaysHonba: true,
-    honbaSep: ' ',
-  );
+  String get label => _roundHonba(roundWind, kyokuNum, honba);
 
   Map<String, dynamic> toJson() => {
     'round_wind': roundWind,
@@ -231,7 +224,7 @@ class RecWinInfo {
   final int fromSeat; // ツモは -1
   final WinScore? score; // null = 手動点数入力
   final String label; // '満貫' など(手動時は '手動入力')
-  final int declared; // 供託・本場を除く申告点
+  final int declared; // 申告点(本場を含み、供託を含まない)
   const RecWinInfo(
     this.seat,
     this.fromSeat,
@@ -296,7 +289,8 @@ class RecordEngine {
       startScores: List.of(a.startScores),
     );
     for (final e in a.events) {
-      eng._push(e);
+      // 以前の牌譜も開けるように、枚数の上限は確かめない
+      eng._push(e, checkLimit: false);
     }
     return eng;
   }
@@ -324,50 +318,111 @@ class RecordEngine {
   String get roundLabel => kyokuLabel(roundWind, kyokuNum);
 
   /// 「東1局 0本場」。
-  String get roundHonbaLabel => kyokuLabel(
-    roundWind,
-    kyokuNum,
-    honba: honba,
-    alwaysHonba: true,
-    honbaSep: ' ',
-  );
+  String get roundHonbaLabel => _roundHonba(roundWind, kyokuNum, honba);
   bool get canUndo => events.isNotEmpty;
   int get sticksOnTable => carriedSticks + acceptedRiichis;
+
+  /// 終わった局の後に場に残る供託(和了なら和了者が受け取るので 0)
+  int get _sticksAfterKyoku => result!.type == 'win' ? 0 : sticksOnTable;
+
+  int get _kanCount =>
+      seats.expand((s) => s.melds).where((m) => m.isKan).length;
 
   /// 席の現在表示点(成立リーチ分を引く)
   int displayScore(int seat) => scores[seat] - (seats[seat].riichi ? 1000 : 0);
 
-  /// 見えている枚数(パレットのグレーアウト用)。赤は normalize して数える。
-  int visibleCount(int kind) {
-    var n = 0;
-    void count(int? t) {
-      if (t != null && Tile.normalize(t) == kind) n++;
-    }
+  /// どこにあるか分かっている牌(ドラ表示牌を除く。鳴かれた牌は副露の側だけ)
+  List<int> _knownTiles() => [
+    for (final s in seats) ...[
+      for (final r in s.river)
+        if (!r.called) ?r.tile,
+      ...meldTilesOf(s.melds),
+      ...s.known,
+    ],
+    if (hasDrawn) ?drawnTile,
+    for (final e in events) ...?e.uraTiles,
+  ];
 
-    for (final s in seats) {
-      for (final r in s.river) {
-        if (!r.called) count(r.tile);
-      }
-      for (final m in s.melds) {
-        m.tiles.forEach(count);
-      }
-      s.known.forEach(count);
+  /// 見えている枚数。赤は normalize して数える。
+  int visibleCount(int kind) => [
+    ..._knownTiles(),
+    ...doraIndicators,
+  ].where((t) => Tile.normalize(t) == kind).length;
+
+  /// 赤5が場に出たか
+  bool redSeen(int red) => _knownTiles().contains(red);
+
+  /// 上限を超えた枚数。牌種は4枚、赤5は1枚、通常の5は3枚まで。
+  /// ドラ表示牌の5は赤か通常かを記録していないので、牌種の4枚にだけ数える。
+  static Map<String, int> _overLimit(List<int> tiles, List<int> indicators) {
+    final kinds = <int, int>{};
+    final fives = <int, int>{};
+    for (final t in [...tiles, ...indicators]) {
+      kinds.update(Tile.normalize(t), (n) => n + 1, ifAbsent: () => 1);
     }
-    doraIndicators.forEach(count);
-    if (hasDrawn) count(drawnTile);
-    return n;
+    for (final t in tiles) {
+      if (_isFive(Tile.normalize(t))) {
+        fives.update(t, (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    String name(int t) => Tile.displayName(t);
+    return {
+      for (final MapEntry(key: t, value: n) in kinds.entries)
+        if (n > 4) '${name(t)}は4枚とも記録済みです。前の入力を確認してください': n - 4,
+      for (final MapEntry(key: t, value: n) in fives.entries)
+        if (Tile.isRed(t) && n > 1)
+          '${name(t)}は1枚だけで、記録済みです。前の入力を確認してください': n - 1
+        else if (!Tile.isRed(t) && n > 3)
+          '通常の${name(t)}は3枚とも記録済みです(残りは赤5)。前の入力を確認してください': n - 3,
+    };
   }
 
-  /// 赤5が場に出たか(0m/0p/0s ボタンのグレーアウト用)
-  bool redSeen(int red) {
-    bool eq(int? t) => t == red;
-    for (final s in seats) {
-      if (s.river.any((r) => eq(r.tile))) return true;
-      if (s.melds.any((m) => m.tiles.any(eq))) return true;
-      if (s.known.any(eq)) return true;
+  /// [before] から [after] で新しく上限を超えた牌の説明。無ければ null。
+  /// 以前の牌譜には超えたままの局があり得るので、増えた分だけを問題にする。
+  static String? _newlyOver(Map<String, int> before, Map<String, int> after) {
+    for (final MapEntry(key: text, value: n) in after.entries) {
+      if (n > (before[text] ?? 0)) return text;
     }
-    return hasDrawn && drawnTile == red;
+    return null;
   }
+
+  Map<String, int> _overLimitNow() => _overLimit(_knownTiles(), doraIndicators);
+
+  /// [tile] をもう1枚記録できない理由。記録できるなら null(画面の表示用。
+  /// 断るのは各操作)。[asIndicator] はドラ表示牌として足すとき。
+  /// 手牌を写す画面では、[handOf] の席の手牌を [copied](写した牌と裏ドラ)に置き換えて数える。
+  String? tileLimitProblem(
+    int tile, {
+    bool asIndicator = false,
+    int? handOf,
+    List<int> copied = const [],
+  }) {
+    final tiles = _knownTiles();
+    if (handOf != null) seats[handOf].known.forEach(tiles.remove);
+    tiles.addAll(copied);
+    return _newlyOver(
+      _overLimit(tiles, doraIndicators),
+      asIndicator
+          ? _overLimit(tiles, [...doraIndicators, tile])
+          : _overLimit([...tiles, tile], doraIndicators),
+    );
+  }
+
+  /// 手番の人が [kind] の4枚をそろえられないか(他の場所に見えている)
+  bool kindSeenElsewhere(int kind) {
+    final s = seats[currentSeat];
+    final own = [
+      ...s.known,
+      if (hasDrawn) ?drawnTile,
+      ...meldTilesOf(s.melds.where((m) => m.type == MeldType.pon)),
+    ].where((t) => Tile.normalize(t) == kind).length;
+    return visibleCount(kind) > own;
+  }
+
+  /// 赤5 [red] を [seat] が持っていることがあり得ないか(他の場所に見えている)。
+  /// 自分の手牌に写してあるだけなら false。
+  bool redSeenElsewhere(int seat, int red) =>
+      !seats[seat].known.contains(red) && redSeen(red);
 
   /// 直前の打牌に鳴き・ロンが可能か(UIのボタン活性用)
   bool get canReactToLastDiscard => _lastDiscard() != null;
@@ -380,7 +435,12 @@ class RecordEngine {
   }
 
   /// 搶槓ロンが可能か(直前が加槓)
-  bool get canChankan => _lastKakanIndex() != null;
+  bool get canChankan => _ronSource()?.chankan ?? false;
+
+  /// [tile] がいまのツモ牌そのものか(同じ牌を続けてタップ=ツモ切り)。
+  /// 赤5と通常の5は別の牌なので、片方をツモってもう片方を切れば手出し。
+  bool isDrawnTile(int? tile) =>
+      tile != null && hasDrawn && !drawnUnknown && tile == drawnTile;
 
   // ---------------- 操作(検証して積む) ----------------
 
@@ -388,8 +448,7 @@ class RecordEngine {
     if (phase == 'ended') throw StateError('局が終わっている');
     // 表ドラは局頭の1枚+カンごとに1枚(最大5枚)。
     // 「槓ドラは槓子の開示が確認された時点で発生」— カンより先には増えない。
-    final kans = seats.expand((s) => s.melds).where((m) => m.isKan).length;
-    if (doraTiles.length >= 1 + kans) {
+    if (doraTiles.length >= 1 + _kanCount) {
       throw StateError('表ドラはカンごとに1枚(先にカンを記録して)');
     }
     _push(RecEvent('dora', tile: doraTile));
@@ -406,30 +465,26 @@ class RecordEngine {
     if (phase != 'discard') throw StateError('打牌待ちではない');
     // Mリーグ「海底牌を摸した者はリーチを掛ける事はできない」
     // (対戦エンジンのリーチ候補条件と同じ: 山0=海底牌を摸した状態)
-    if (riichi && wallRemaining == 0) {
-      throw StateError('海底牌ではリーチできない');
+    final s = seats[currentSeat];
+    if (riichi) {
+      if (s.riichi) throw StateError('すでにリーチしている');
+      if (wallRemaining == 0) throw StateError('海底牌ではリーチできない');
+      if (!isMenzenWith(s.melds)) throw StateError('副露しているのでリーチできない');
     }
-    // リーチ中はツモ切りのみ(手出しはあり得ない)
-    if (seats[currentSeat].riichi && !tsumogiri) {
-      throw StateError('リーチ中はツモ切りのみ');
+    if (tile != null && _kuikaeForbidden().contains(Tile.normalize(tile))) {
+      throw StateError('喰い替えになる牌は切れない');
     }
-    // ツモ切り指定はツモ牌と同種のときだけ有効(不明ツモのツモ切りも可)
+    // ツモ切り指定はツモ牌そのもののときだけ有効(不明ツモのツモ切りも可)
     final effTsumogiri =
-        tsumogiri &&
-        hasDrawn &&
-        (drawnUnknown ||
-            (tile != null &&
-                drawnTile != null &&
-                Tile.normalize(tile) == Tile.normalize(drawnTile!)));
+        tsumogiri && hasDrawn && (drawnUnknown || isDrawnTile(tile));
+    // リーチ中はツモ切りのみ(手出しはあり得ない)
+    if (s.riichi && !effTsumogiri) throw StateError('リーチ中はツモ切りのみ');
+    if (riichi && !_canBeTenpaiAfter(effTsumogiri ? drawnTile : tile)) {
+      throw StateError('聴牌にならない打牌ではリーチできない');
+    }
     if (effTsumogiri && drawnUnknown && tile != null) {
       // 不明ツモの既知牌ツモ切り: ツモ牌=打牌なので、ツモイベントも同時確定
-      for (var i = events.length - 1; i >= 0; i--) {
-        if (events[i].type == 'draw') {
-          events[i].tile = tile;
-          _refold();
-          break;
-        }
-      }
+      resolveUnknown(events.lastIndexWhere((e) => e.type == 'draw'), tile);
     }
     _push(
       RecEvent(
@@ -464,24 +519,38 @@ class RecordEngine {
 
   void ankan(int kind) {
     if (phase != 'discard') throw StateError('打牌待ちではない');
+    if (!_ankanAllowed(Tile.normalize(kind))) {
+      throw StateError('リーチ後の暗槓は、ツモった牌で待ちと面子構成が変わらないときだけ');
+    }
     _push(RecEvent('ankan', seat: currentSeat, tile: kind));
   }
 
+  /// 手番の人のカン。[kind] をポンしていれば加槓、そうでなければ暗槓。
+  void selfKan(int kind) => _hasPon(kind) ? kakan(kind) : ankan(kind);
+
+  bool _hasPon(int kind) => seats[currentSeat].melds.any(
+    (m) =>
+        m.type == MeldType.pon &&
+        Tile.normalize(m.calledTile) == Tile.normalize(kind),
+  );
+
   void kakan(int kind) {
     if (phase != 'discard') throw StateError('打牌待ちではない');
-    if (!seats[currentSeat].melds.any(
-      (m) =>
-          m.type == MeldType.pon &&
-          Tile.normalize(m.calledTile) == Tile.normalize(kind),
-    )) {
-      throw StateError('その牌のポンがない');
-    }
+    if (!_hasPon(kind)) throw StateError('その牌のポンがない');
     _push(RecEvent('kakan', seat: currentSeat, tile: kind));
   }
 
   /// 配牌編集: [tiles] がいま手にあると確認できた(部分でも良い)。
   void editHand(int seat, List<int> tiles) {
     _push(RecEvent('hand', seat: seat, tiles: List.of(tiles)));
+  }
+
+  /// 手牌の写し: [tile] を1枚足す。同じ牌を続けて足すと、その枚数だけ手にあるとみなす
+  /// ([editHand] は「この牌がある」の確認なので、1枚ずつ渡すと2枚目が増えない)。
+  void addHandTile(int seat, int tile) {
+    final s = seats[seat];
+    if (s.unknown <= 0) throw StateError('手牌はすべて分かっている');
+    editHand(seat, [...s.known.where((t) => t == tile), tile]);
   }
 
   /// ツモ和了。ツモ牌(和了牌)は確定済みであること(不明なら先に後埋め)。
@@ -500,6 +569,15 @@ class RecordEngine {
     if (hand13 == null && _paoMarked(currentSeat)) {
       throw StateError('責任払い(包)が確定している和了は手牌を写して自動計算で記録して');
     }
+    if (hand13 == null) {
+      _requireScoreTable(
+        currentSeat,
+        isTsumo: true,
+        child: childPay,
+        dealer: dealerPay,
+      );
+    }
+    _requireUraCount(uraIndicators);
     _push(
       RecEvent(
         'tsumoWin',
@@ -521,7 +599,20 @@ class RecordEngine {
     List<int> ura = const [],
     int? manualPoints,
   }) {
-    if (_ronTile() == null) throw StateError('ロン牌が確定していない');
+    final source = _ronSource();
+    if (source?.tile == null) throw StateError('ロン牌が確定していない');
+    if (winner == source!.from) throw StateError('自分の牌ではロンできない');
+    // 搶槓では槓が成立しないので、その槓のドラは増えない
+    if (source.chankan && doraTiles.length > _kanCount) {
+      throw StateError('搶槓では新ドラは増えない(新ドラを取り消して)');
+    }
+    if (hand13 == null) {
+      _requireScoreTable(winner, isTsumo: false, ron: manualPoints);
+    }
+    _requireUraCount(ura);
+    if (hand13 != null && _isFuriten(winner, hand13, source.index)) {
+      throw StateError('フリテンなのでロンできない(手牌か河の入力誤り?)');
+    }
     if (hand13 == null && _paoMarked(winner)) {
       throw StateError('責任払い(包)が確定している和了は手牌を写して自動計算で記録して');
     }
@@ -529,7 +620,7 @@ class RecordEngine {
       RecEvent(
         'ronWin',
         seat: winner,
-        target: _ronTarget(),
+        target: source.from,
         tiles: hand13 == null ? null : List.of(hand13),
         uraTiles: List.of(ura),
         manualRon: manualPoints,
@@ -542,7 +633,12 @@ class RecordEngine {
     List<int> tenpaiSeats, {
     Map<int, List<int>> revealedHands = const {},
   }) {
-    if (phase == 'ended') throw StateError('局が終わっている');
+    // Mリーグに途中流局は無い
+    if (phase != 'exhausted') throw StateError('流局は最後の打牌の後だけ');
+    if ([for (var i = 0; i < 4; i++) i]
+        .any((i) => seats[i].riichi && !tenpaiSeats.contains(i))) {
+      throw StateError('リーチ者はノーテンにできない');
+    }
     _push(
       RecEvent(
         'ryukyoku',
@@ -586,10 +682,12 @@ class RecordEngine {
     }
     final old = e.tile;
     final oldPair = pair?.tile;
+    final over = _overLimitNow();
     e.tile = tile;
     pair?.tile = tile;
     try {
       _refold();
+      _requireTileLimit(over);
     } catch (_) {
       e.tile = old;
       pair?.tile = oldPair;
@@ -604,7 +702,7 @@ class RecordEngine {
   void nextKyoku() {
     final r = result;
     if (r == null) throw StateError('局が終わっていない');
-    if (isAllLastEnd && !r.dealerContinues) {
+    if (isGameOver) {
       throw StateError('南4局で親が流れたら半荘終了(西入は無い)');
     }
     archives.add(
@@ -619,7 +717,7 @@ class RecordEngine {
     );
     exportedKyokus.add(_exportKyoku());
     scores = r.endScores;
-    carriedSticks = r.type == 'win' ? 0 : sticksOnTable;
+    carriedSticks = _sticksAfterKyoku;
     final next = nextKyokuOf(
       (roundWind: roundWind, kyokuNum: kyokuNum, honba: honba),
       isWin: r.type == 'win',
@@ -630,6 +728,10 @@ class RecordEngine {
     honba = next.honba;
     _reset();
   }
+
+  /// 終わった局で半荘が終わったか。親の連荘(和了・聴牌)は規定により強制なので、
+  /// 南4局で親が流れたときだけ終わる(アガリやめ・テンパイやめ・西入は無い)。
+  bool get isGameOver => isAllLastEnd && !result!.dealerContinues;
 
   /// いま終わった局で半荘が終わりうるか(南4局以降)
   bool get isAllLastEnd => result != null && isFinalKyoku(roundWind, kyokuNum);
@@ -665,9 +767,7 @@ class RecordEngine {
     if (settle) {
       // 局の途中で終える場合、その局は保存されないので、成立リーチ棒
       // (acceptedRiichis)は無かったことにする(carriedSticksだけが場の供託)。
-      final pot = result != null
-          ? (result!.type == 'win' ? 0 : sticksOnTable)
-          : carriedSticks;
+      final pot = result != null ? _sticksAfterKyoku : carriedSticks;
       game['results'] = gameResultsJson(
         settleGame(scores: lastScores, pot: pot),
       );
@@ -677,15 +777,23 @@ class RecordEngine {
 
   // ---------------- 内部: 畳み込み ----------------
 
-  void _push(RecEvent e) {
+  void _push(RecEvent e, {bool checkLimit = true}) {
+    final over = checkLimit ? _overLimitNow() : null;
     events.add(e);
     try {
       _apply(e, events.length - 1);
+      if (over != null) _requireTileLimit(over);
     } catch (_) {
       events.removeLast();
       _refold();
       rethrow;
     }
+  }
+
+  /// 操作の前([before])より、上限を超えた牌が増えていないこと
+  void _requireTileLimit(Map<String, int> before) {
+    final problem = _newlyOver(before, _overLimitNow());
+    if (problem != null) throw StateError(problem);
   }
 
   void _reset() {
@@ -718,7 +826,7 @@ class RecordEngine {
     switch (e.type) {
       case 'dora':
         doraTiles.add(e.tile!);
-        doraIndicators.add(indicatorFromDora(e.tile!));
+        doraIndicators.add(Tile.indicatorFromDora(e.tile!));
         if (phase == 'dora') phase = 'draw';
       case 'draw':
         if (phase != 'draw') throw StateError('ツモ待ちではない');
@@ -803,9 +911,6 @@ class RecordEngine {
     );
     s.meldEventIdx.add(index);
     _checkPao(s, last.from, kind);
-    if (e.type == 'daiminkan' && s.melds.where((m) => m.isKan).length == 4) {
-      s.paoSuukantsu = last.from; // 4つ目のカンが大明槓なら包
-    }
     anyCall = true;
     currentSeat = e.seat;
     if (e.type == 'pon') {
@@ -951,13 +1056,7 @@ class RecordEngine {
         paoCount: paoCount,
       );
       _finishWin([
-        RecWinInfo(
-          e.seat,
-          -1,
-          score,
-          payout.hasPao ? '役満(責任払い)' : payout.label,
-          payout.declared,
-        ),
+        RecWinInfo(e.seat, -1, score, payout.label, payout.declared),
       ], payout.changes);
       return;
     }
@@ -983,10 +1082,11 @@ class RecordEngine {
   void _applyRonWin(RecEvent e) {
     // Mリーグ「アガリ者は一局に1人」(頭ハネ)— 2人目のロンは受け付けない
     if (phase == 'ended') throw StateError('アガリ者は1人(頭ハネ)');
-    final winTile = _foldRonTile();
-    if (winTile == null) throw StateError('ロン牌が不明');
+    final source = _ronSource(before: events.length - 1);
+    final winTile = source?.tile;
+    if (source == null || winTile == null) throw StateError('ロン牌が不明');
     // リーチ宣言牌へのロンならそのリーチは不成立(供託にならない)
-    if (!rinshanPending) {
+    if (!source.chankan) {
       final t = seats[e.target];
       if (t.riichi &&
           t.river.isNotEmpty &&
@@ -1013,13 +1113,7 @@ class RecordEngine {
         paoCount: paoCount,
       );
       _finishWin([
-        RecWinInfo(
-          e.seat,
-          e.target,
-          score,
-          payout.hasPao ? '役満(責任払い)' : payout.label,
-          payout.declared,
-        ),
+        RecWinInfo(e.seat, e.target, score, payout.label, payout.declared),
       ], payout.changes);
       return;
     }
@@ -1098,7 +1192,7 @@ class RecordEngine {
         dealer: dealer,
         roundWind: roundWind,
         doraIndicators: doraIndicators,
-        uraIndicators: e.uraTiles ?? const [],
+        uraIndicators: s.riichi ? e.uraTiles ?? const [] : const [],
       ),
     );
     if (score == null) {
@@ -1119,6 +1213,7 @@ class RecordEngine {
     final marks = paoMarks(s.melds, calledKind);
     if (marks.daisangen) s.paoDaisangen = discarder;
     if (marks.daisuushi) s.paoDaisuushi = discarder;
+    if (marks.suukantsu) s.paoSuukantsu = discarder;
   }
 
   /// 和了者の役に包対象役満があれば (包の席, 役満数)。無ければ (-1, 0)。
@@ -1132,10 +1227,14 @@ class RecordEngine {
     );
   }
 
-  /// 一発: リーチ宣言打牌の後、和了までに鳴きが無く、和了者の打牌も無い
+  /// 一発: リーチ宣言打牌の後、和了までに鳴きが無く、和了者の打牌も無い。
+  /// 搶槓された加槓は成立していないので、鳴きに数えない。
   bool _isIppatsu(int seat, int riichiIdx) {
     if (riichiIdx < 0) return false;
+    final source = _ronSource(before: events.length - 1);
+    final chankanAt = source != null && source.chankan ? source.index : -1;
     for (var i = riichiIdx + 1; i < events.length; i++) {
+      if (i == chankanAt) continue;
       final e = events[i];
       switch (e.type) {
         case 'pon' || 'chi' || 'daiminkan' || 'ankan' || 'kakan':
@@ -1157,11 +1256,14 @@ class RecordEngine {
       s.unknown--;
       return;
     }
-    // 赤/通常の取り違えは同種でゆるく受ける
-    if (Tile.takeFrom(s.known, tile) != null) return;
-    if (s.unknown <= 0) throw StateError('手に無い牌は切れない');
-    s.unknown--;
-    s.resolved.add(tile);
+    if (s.known.remove(tile)) return;
+    if (s.unknown > 0) {
+      s.unknown--;
+      s.resolved.add(tile);
+      return;
+    }
+    // 未知が残っていなければ、赤/通常の取り違えは同種でゆるく受ける
+    if (Tile.takeFrom(s.known, tile) == null) throw StateError('手に無い牌は切れない');
   }
 
   void _mergeDrawn(RecSeat s) {
@@ -1177,8 +1279,17 @@ class RecordEngine {
   /// [tiles] がいま手にあると確認できた: 既知に無い分を未知から確定する
   void _resolveInto(RecSeat s, List<int> tiles) {
     final pool = List.of(s.known);
-    for (final t in tiles) {
-      if (Tile.takeFrom(pool, t) != null) continue;
+    final rest = [
+      for (final t in tiles)
+        if (!pool.remove(t)) t,
+    ];
+    // 未知の枚数に収まらない分だけ、赤/通常の取り違えとみなして同種と対応させる
+    var over = rest.length - s.unknown;
+    for (final t in rest) {
+      if (over > 0 && Tile.takeFrom(pool, t) != null) {
+        over--;
+        continue;
+      }
       if (s.unknown <= 0) continue; // 入力過多はゆるく無視
       s.unknown--;
       s.known.add(t);
@@ -1187,14 +1298,13 @@ class RecordEngine {
     s.known.sort(Tile.compare);
   }
 
-  bool _isFive(int kind) => !Tile.isHonor(kind) && Tile.number(kind) == 5;
+  static bool _isFive(int kind) =>
+      !Tile.isHonor(kind) && Tile.number(kind) == 5;
 
   /// カンの前提(payout.dart の kanAllowed、対戦エンジンと同条件)
   void _requireKanAllowed() {
-    final kans = seats.expand((s) => s.melds).where((m) => m.isKan).length;
-    if (kans >= 4) throw StateError('カンは4回まで');
-    if (!kanAllowed(kanCount: kans, wallRemaining: wallRemaining)) {
-      throw StateError('山が無いのでカンできない');
+    if (!kanAllowed(kanCount: _kanCount, wallRemaining: wallRemaining)) {
+      throw StateError('カンは4回まで・山が無いときは不可');
     }
   }
 
@@ -1204,6 +1314,103 @@ class RecordEngine {
     final last = _lastDiscard();
     if (last == null) throw StateError('鳴ける打牌がない(次のツモ入力済みなら取消して)');
     if (last.$1 == seat) throw StateError('自分の打牌は鳴けない');
+    if (wallRemaining == 0) throw StateError('河底牌は鳴けない');
+    if (seats[seat].riichi) throw StateError('リーチ後は鳴けない');
+  }
+
+  /// 鳴いた直後に切れない牌種(喰い替え)。ツモ番の打牌なら空。
+  List<int> _kuikaeForbidden() {
+    final melds = seats[currentSeat].melds;
+    if (hasDrawn || melds.isEmpty) return const [];
+    final m = melds.last;
+    final called = Tile.normalize(m.calledTile);
+    return m.isRun
+        ? chiKuikaeForbidden(m.tiles.map(Tile.normalize).toList(), called)
+        : ponKuikaeForbidden(called);
+  }
+
+  /// 手番の人が [tile] を切って聴牌になり得るか。手牌に不明があれば true。
+  bool _canBeTenpaiAfter(int? tile) {
+    final s = seats[currentSeat];
+    if (tile == null || drawnUnknown || s.unknown > 0) return true;
+    final hand = [...s.known, ?drawnTile];
+    if (Tile.takeFrom(hand, tile) == null) return true;
+    return _waitsOf(s, hand).isNotEmpty;
+  }
+
+  List<int> _waitsOf(RecSeat s, List<int> hand) => calcLiveWaits(
+    toCounts(hand),
+    toCounts(meldTilesOf(s.melds)),
+    meldCount: s.melds.length,
+  );
+
+  /// リーチ者の暗槓の条件。不明な牌があって決められない条件は問わない。
+  bool _ankanAllowed(int kind) {
+    final s = seats[currentSeat];
+    if (!s.riichi || drawnUnknown || drawnTile == null) return true;
+    final drawnKind = Tile.normalize(drawnTile!);
+    if (kind != drawnKind) return false;
+    final counts = toCounts([...s.known, drawnTile!]);
+    if (s.unknown > 0 || counts[kind] != 4) return true;
+    return riichiAnkanAllowed(
+      counts: counts,
+      meldCounts: toCounts(meldTilesOf(s.melds)),
+      meldCount: s.melds.length,
+      kind: kind,
+      drawnKind: drawnKind,
+      waits: _waitsOf(s, s.known),
+    );
+  }
+
+  /// [hand13] で待っている [seat] がフリテンか。[ronIndex] はロン牌のイベント位置。
+  /// 見逃しは、リーチ者なら宣言から、それ以外は自分の最後の打牌から数える。
+  bool _isFuriten(int seat, List<int> hand13, int ronIndex) {
+    final s = seats[seat];
+    final waits = _waitsOf(s, hand13);
+    if (isDiscardFuriten(waits, [for (final r in s.river) ?r.tile])) {
+      return true;
+    }
+    final from = s.riichi
+        ? s.riichiEventIndex
+        : events.lastIndexWhere((e) => e.type == 'discard' && e.seat == seat);
+    return events
+        .sublist(from + 1, ronIndex)
+        .any(
+          (e) =>
+              (e.type == 'discard' || e.type == 'kakan') &&
+              e.seat != seat &&
+              e.tile != null &&
+              waits.contains(Tile.normalize(e.tile!)),
+        );
+  }
+
+  /// 裏ドラ表示牌は、表ドラ表示牌と同じ枚数まで。
+  /// 裏ドラ表示牌の上限(表ドラと同じ枚数)
+  int get uraLimit => doraTiles.length;
+
+  /// 手動入力の点数(本場・供託を除く)が点数表にあること
+  void _requireScoreTable(
+    int winner, {
+    required bool isTsumo,
+    int? ron,
+    int? child,
+    int? dealer,
+  }) {
+    if (!isScoreTablePayment(
+      isDealer: winner == this.dealer,
+      isTsumo: isTsumo,
+      ron: ron,
+      child: child,
+      dealer: dealer,
+    )) {
+      throw StateError('点数表に無い点数(本場・供託を除いて入力して)');
+    }
+  }
+
+  void _requireUraCount(List<int> ura) {
+    if (ura.length > uraLimit) {
+      throw StateError('裏ドラは表ドラと同じ枚数まで(カンの新ドラを先に入力して)');
+    }
   }
 
   /// 直前の打牌 (seat, riverTile)。次のツモが入力済みなら null。
@@ -1233,51 +1440,25 @@ class RecordEngine {
     return (from: last.$1, tile: last.$2.tile);
   }
 
-  /// 直前が加槓ならそのイベント位置(搶槓ロン用)。暗槓は対象外。
-  int? _lastKakanIndex() {
-    if (hasDrawn || phase == 'ended') return null;
-    for (var i = events.length - 1; i >= 0; i--) {
+  /// ロンの対象になる牌(直前の打牌か、搶槓なら加槓した牌)と出した席。
+  /// [before] を渡すと、そのイベントより前だけを見る(ロン自身を適用・出力するとき)。
+  /// 渡さなければ「いまロンできるか」なので、次のツモの後・局の終了後は null。
+  ({int from, int? tile, int index, bool chankan})? _ronSource({int? before}) {
+    if (before == null && (hasDrawn || phase == 'ended')) return null;
+    for (var i = (before ?? events.length) - 1; i >= 0; i--) {
       final e = events[i];
       if (e.type == 'hand' || e.type == 'dora') continue;
-      return e.type == 'kakan' ? i : null;
-    }
-    return null;
-  }
-
-  /// ロン牌(公開API用: 直前の打牌 or 加槓牌)
-  int? _ronTile() {
-    final kakanIdx = _lastKakanIndex();
-    if (kakanIdx != null) {
-      final e = events[kakanIdx];
-      return seats[e.seat].melds[seats[e.seat].kakanAt[kakanIdx]!].tiles.last;
-    }
-    return _lastDiscard()?.$2.tile;
-  }
-
-  /// 畳み込み中(ronWin適用時)のロン牌: ronWin イベントを読み飛ばして探す
-  int? _foldRonTile() {
-    for (var i = events.length - 1; i >= 0; i--) {
-      final e = events[i];
-      if (e.type == 'ronWin' || e.type == 'hand' || e.type == 'dora') continue;
-      if (e.type == 'discard') return e.tile;
+      if (e.type == 'discard') {
+        return (from: e.seat, tile: e.tile, index: i, chankan: false);
+      }
       if (e.type == 'kakan') {
         final s = seats[e.seat];
-        final mi = s.kakanAt[i];
-        return mi == null ? null : s.melds[mi].tiles.last;
+        final tile = s.melds[s.kakanAt[i]!].addedTile;
+        return (from: e.seat, tile: tile, index: i, chankan: true);
       }
       return null;
     }
     return null;
-  }
-
-  int _ronTarget() {
-    for (var i = events.length - 1; i >= 0; i--) {
-      final e = events[i];
-      if (e.type == 'ronWin' || e.type == 'hand' || e.type == 'dora') continue;
-      if (e.type == 'discard' || e.type == 'kakan') return e.seat;
-      break;
-    }
-    throw StateError('放銃者が特定できない');
   }
 
   // ---------------- 内部: DB互換エクスポート ----------------
@@ -1314,7 +1495,6 @@ class RecordEngine {
     }
 
     var doraSeen = 0;
-    var uraEmitted = false;
     for (var idx = 0; idx < events.length; idx++) {
       final e = events[idx];
       switch (e.type) {
@@ -1359,7 +1539,8 @@ class RecordEngine {
             'tile': Tile.dbNotation(m.calledTile),
             'block': callBlock(
               tiles: e.type == 'pon' && m.type == MeldType.kakan
-                  ? m.tiles.sublist(0, 3) // 後に加槓されたポン
+                  ? m
+                        .ponTiles // 後に加槓されたポン
                   : m.tiles,
               calledTile: m.calledTile,
               relative: relativeSeatOf(m.fromSeat, e.seat),
@@ -1386,24 +1567,12 @@ class RecordEngine {
           emit({
             'type': 'shominkan',
             'actor_player_id': e.seat,
-            'tile': Tile.dbNotation(m.tiles.last),
+            'tile': Tile.dbNotation(m.addedTile),
             'block': shominkanBlock(meld: m, actorSeat: e.seat),
           });
         case 'tsumoWin' || 'ronWin':
-          if (!uraEmitted) {
-            uraEmitted = true;
-            // 和了グループの先頭で、リーチ和了者の裏ドラをまとめて出す
-            final uras = <int>[];
-            for (var j = idx; j < events.length; j++) {
-              final w = events[j];
-              if (w.type != 'tsumoWin' && w.type != 'ronWin') break;
-              if (seats[w.seat].riichi) {
-                for (final u in w.uraTiles ?? const <int>[]) {
-                  if (!uras.contains(u)) uras.add(u);
-                }
-              }
-            }
-            for (final u in uras) {
+          if (seats[e.seat].riichi) {
+            for (final u in e.uraTiles ?? const <int>[]) {
               emit(doraIndicatorEvent(u, ura: true));
             }
           }
@@ -1413,7 +1582,9 @@ class RecordEngine {
             agariEvent(
               seat: e.seat,
               fromSeat: isTsumo ? null : e.target,
-              winTile: isTsumo ? _drawnTileBefore(idx) : _exportRonTile(idx),
+              winTile: isTsumo
+                  ? _drawnTileBefore(idx)
+                  : _ronSource(before: idx)!.tile!,
               points: r.scoreChanges[e.seat], // 供託本場込みの総取得点
               score: win.score,
               label: win.label,
@@ -1433,7 +1604,7 @@ class RecordEngine {
     }
 
     return {
-      'round': '${roundWind + 1}z$kyokuNum',
+      'round': roundNotation(roundWind, kyokuNum),
       'honba_count': honba,
       'reach_stick_count': carriedSticks,
       'parent_player_id': dealer,
@@ -1453,19 +1624,5 @@ class RecordEngine {
       if (events[i].type == 'draw') return events[i].tile!;
     }
     throw StateError('ツモ牌が見つからない');
-  }
-
-  /// [idx] の ronWin の和了牌 = 直前の discard か加槓の牌
-  int _exportRonTile(int idx) {
-    for (var i = idx - 1; i >= 0; i--) {
-      final e = events[i];
-      if (e.type == 'ronWin' || e.type == 'hand' || e.type == 'dora') continue;
-      if (e.type == 'discard') return e.tile!;
-      if (e.type == 'kakan') {
-        return seats[e.seat].melds[seats[e.seat].kakanAt[i]!].tiles.last;
-      }
-      break;
-    }
-    throw StateError('ロン牌が見つからない');
   }
 }

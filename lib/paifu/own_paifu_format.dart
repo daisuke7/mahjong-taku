@@ -59,5 +59,11 @@ String ownPaifuStamp(DateTime t) =>
     '${t.year}${_p2(t.month)}${_p2(t.day)}'
     '_${_p2(t.hour)}${_p2(t.minute)}${_p2(t.second)}';
 
+/// 試合ID(「REC_20260727_213045」)に入っている日付「2026-07-27」。読めなければ null
+String? ownPaifuDateOfId(String id) {
+  final m = RegExp(r'_(\d{4})(\d{2})(\d{2})_').firstMatch(id);
+  return m == null ? null : '${m[1]}-${m[2]}-${m[3]}';
+}
+
 /// `date` キーの日付「2026-07-27」
 String ownPaifuDate(DateTime t) => '${t.year}-${_p2(t.month)}-${_p2(t.day)}';

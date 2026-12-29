@@ -6,6 +6,20 @@ import 'host_lobby_screen.dart';
 import 'solo_resume.dart';
 import 'widgets/fold_layout.dart';
 
+/// 中断の前に出す案内(ホスト)。[netPlay] が false のビルドには「部屋を作る」が無い。
+String suspendConfirmText({bool netPlay = Features.netPlay}) => netPlay
+    ? '現在の状況を保存します。'
+          'あとで「部屋を作る」の復帰ボタンから再開でき、'
+          'ゲストは「部屋に入る」から合流し直せます。'
+    : '現在の状況を保存します。あとでホーム画面の復帰ボタンから再開できます。';
+
+/// 中断した後の案内(ホスト)
+String suspendedHostText({bool netPlay = Features.netPlay}) => netPlay
+    ? '状況は保存済みです。復帰するとメンバーの合流待ちになります。\n'
+          '(アプリを終了しても、あとで「部屋を作る」から復帰できます)'
+    : '状況は保存済みです。\n'
+          '(ページを閉じても、あとでホーム画面から復帰できます)';
+
 /// 対局中断後の画面。
 /// 全員に「中断した」ことを示し、ホストにだけ復帰ボタンを出す。
 /// ゲストはホーム画面の「部屋に入る」から復帰できる。
@@ -46,8 +60,7 @@ class SuspendScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   _isHost
-                      ? '状況は保存済みです。復帰するとメンバーの合流待ちになります。\n'
-                            '(アプリを終了しても、あとで「部屋を作る」から復帰できます)'
+                      ? suspendedHostText()
                       : spectator
                       ? '観戦していた対局は中断されました。\n'
                             'ホストが再開したら、また「部屋に入る」から観戦を希望できます。'

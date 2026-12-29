@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mahjong_taku/engine/display_text.dart';
 import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/ui/widgets/rank_table.dart';
 
@@ -93,5 +94,25 @@ void main() {
     // 跳満などの逆転手ラベルは出ない
     expect(find.text('跳満'), findsNothing);
     expect(find.text('役満'), findsNothing);
+  });
+
+  testWidgets('順位表: 同点の相手の「±0」は、上でも下でもないので灰色', (tester) async {
+    tester.view.physicalSize = const Size(1334, 750);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RankTableDialog(view: _view([25000, 25000, 30000, 20000])),
+        ),
+      ),
+    );
+    await tester.pump();
+    Color colorOf(String text) =>
+        tester.widget<Text>(find.text(text)).style!.color!;
+    expect(colorOf(formatSignedPoints(0)), Colors.white38);
+    expect(colorOf('+5000'), isNot(Colors.white38));
+    expect(colorOf('-5000'), isNot(Colors.white38));
+    expect(colorOf('+5000'), isNot(colorOf('-5000')));
   });
 }

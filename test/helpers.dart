@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/game_engine.dart';
 import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/tile.dart';
+import 'package:mahjong_taku/record/record_engine.dart';
 
 /// '123m456p789s11z' 形式の表記を理牌済みの牌リストにする
 /// (1z=東 … 7z=中 / 0m=赤5萬)
@@ -72,4 +73,13 @@ class SilentAgent implements PlayerAgent {
 
   @override
   void onEmote(int seat, int emoji) {}
+}
+
+/// 記録エンジンの局を、残りを不明のツモ切りで流局の手前(山 0・打牌済み)まで進める。
+/// [last] は最後の打牌(省略時は不明)
+void recordToExhaustion(RecordEngine e, {int? last}) {
+  while (e.phase != 'exhausted') {
+    if (e.phase == 'draw') e.draw(null);
+    e.discard(e.wallRemaining == 0 ? last : null, tsumogiri: true);
+  }
 }

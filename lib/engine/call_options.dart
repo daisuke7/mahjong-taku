@@ -35,6 +35,16 @@ List<int> defaultPonExpose(List<int> hand, int kind) {
   return owned.take(2).toList();
 }
 
+/// [tiles] が、ポンで晒せる2枚([ponExposeOptions] のどれか)か。並びは問わない。
+bool isPonExpose(List<int> hand, int kind, List<int> tiles) {
+  if (tiles.length != 2) return false;
+  final want = [...tiles]..sort();
+  return ponExposeOptions(
+    hand,
+    kind,
+  ).any((o) => o[0] == want[0] && o[1] == want[1]);
+}
+
 /// 手牌情報なしでのチーの形の列挙(牌譜記録用: 他人の手牌は見えない)。
 /// [calledKind] を含む順子の「手から出す2枚」を、赤5の変種込みで返す。
 /// 形の条件(端の制約)は [chiTileOptions] と同じ。

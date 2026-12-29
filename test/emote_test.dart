@@ -28,7 +28,6 @@ void main() {
 
   test('絵文字は9種類(iOS/Android共通の表情)', () {
     expect(emoteFaces.length, 9);
-    expect(emoteCount, 9);
     // 各要素が空でない
     for (final f in emoteFaces) {
       expect(f.isNotEmpty, isTrue);

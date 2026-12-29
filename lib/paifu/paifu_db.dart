@@ -6,6 +6,7 @@
 library;
 
 import '../engine/display_text.dart';
+import '../engine/kyoku_progress.dart' show parseRound;
 import '../engine/score.dart';
 import '../engine/tile.dart';
 import '../engine/yaku.dart';
@@ -88,7 +89,8 @@ String matchLabelOf({
   required bool showTable,
   String? date,
 }) {
-  final m = '第$matchNumber試合${showTable ? '($tableLetter卓)' : ''}';
+  final m =
+      '${gameNumberLabel(matchNumber)}${showTable ? '($tableLetter卓)' : ''}';
   return date == null ? m : '$date $m';
 }
 
@@ -406,10 +408,10 @@ class PaifuKyoku {
   });
 
   /// 場風(0=東 1=南 2=西)
-  int get roundWind => int.parse(round.substring(0, 1)) - 1;
+  int get roundWind => parseRound(round).roundWind;
 
   /// 局(1..4)
-  int get kyokuNumber => int.parse(round.substring(2));
+  int get kyokuNumber => parseRound(round).kyokuNum;
 }
 
 /// 牌譜イベント1件。type ごとに使うフィールドが異なる(未使用は null/空)。

@@ -8,7 +8,7 @@
 /// - '-' が鳴いた牌に付き、位置が鳴き元(上家=先頭 / 対面=2番目 / 下家=末尾)
 /// - チーは常に上家なので鳴いた牌が先頭
 /// - 暗槓は伏せ2枚を '_' で表す('_5s0s_')
-/// - 加槓はポンの鳴き牌の直後に加えた牌を置き、両方に '-' を付ける
+/// - 加槓はポンの鳴き牌の直前に加えた牌を置き、両方に '-' を付ける
 library;
 
 import 'meld.dart';
@@ -94,25 +94,21 @@ List<int?> meldFaceTiles(Meld m) =>
 String ankanBlock(List<int> tiles) =>
     '_${ankanFaceUp(tiles).map(Tile.dbNotation).join()}_';
 
-/// 加槓のブロック表記。元のポンのブロックの鳴き牌の直後に、
-/// 加えた牌を '-' 付きで差し込む。
+/// 加槓のブロック表記。元のポンのブロックの鳴き牌の直前に、
+/// 加えた牌を '-' 付きで差し込む(実DBで赤により区別できる 7 件すべてがこの順)。
 String shominkanBlock({
   required Meld meld, // type == kakan(tiles は元ポン3枚+加えた1枚)
   required int actorSeat,
 }) {
-  final added = meld.tiles.last;
-  final ponTiles = meld.tiles.sublist(0, 3);
   final relative = relativeSeatOf(meld.fromSeat, actorSeat);
   final base = callBlock(
-    tiles: ponTiles,
+    tiles: meld.ponTiles,
     calledTile: meld.calledTile,
     relative: relative,
   );
-  final calledStr = '-${Tile.dbNotation(meld.calledTile)}';
-  final i = base.indexOf(calledStr);
-  final insertAt = i + calledStr.length;
+  final insertAt = base.indexOf('-');
   return '${base.substring(0, insertAt)}'
-      '-${Tile.dbNotation(added)}${base.substring(insertAt)}';
+      '-${Tile.dbNotation(meld.addedTile)}${base.substring(insertAt)}';
 }
 
 /// 副露の牌から鳴いた牌を除いた残り(昇順)。

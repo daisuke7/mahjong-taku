@@ -4,6 +4,7 @@
 /// 局の表記・風の名前・符号付き点差・翻符・和了と流局の要約は、ここ以外に書かない。
 library;
 
+import 'kyoku_progress.dart';
 import 'tile.dart';
 
 /// 「東1局」「南3局1本場」。[alwaysHonba] なら0本場も付け、[honbaSep] で区切る
@@ -22,9 +23,8 @@ String kyokuLabel(
 
 /// 牌譜DBの round 表記('2z3' = 南3局)から局の表記を作る
 String kyokuLabelFromRound(String round, {int honba = 0}) {
-  final wind = int.parse(round.substring(0, 1)) - 1;
-  final kyoku = int.parse(round.substring(2));
-  return kyokuLabel(wind, kyoku, honba: honba);
+  final r = parseRound(round);
+  return kyokuLabel(r.roundWind, r.kyokuNum, honba: honba);
 }
 
 /// 起家からの席順(0..3)→「東家」「南家」…
@@ -38,6 +38,20 @@ String formatSignedPoints(int n, {String zero = '0'}) {
   if (n == 0) return zero;
   return n > 0 ? '+$n' : '$n';
 }
+
+/// Mリーグ式ポイント表記(+50.3 / ▲12.0)。表示は 0.1 単位なので先に丸める
+/// (連戦の合計の計算誤差が「▲0.0」にならないように)。
+String formatPt(double p) {
+  final v = roundPt(p);
+  final abs = v.abs().toStringAsFixed(1);
+  return v >= 0 ? '+$abs' : '▲$abs';
+}
+
+/// ポイントを表示の単位(0.1)に丸める
+double roundPt(double p) => (p * 10).round() / 10;
+
+/// 「第2試合」
+String gameNumberLabel(int n) => '第$n試合';
 
 /// CPU プレイヤーの名前(席順)。ソロ対局・部屋の空席・ギャラリー対局が共有する。
 const List<String> cpuPlayerNames = ['CPU 東子', 'CPU 南美', 'CPU 西夫', 'CPU 北斗'];

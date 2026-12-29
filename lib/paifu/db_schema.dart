@@ -22,6 +22,10 @@ abstract final class DbSchema {
   static const resultLeaguePoints =
       'league_points'; // 旧 game_player_result.points
   static const agariRevenue = 'revenue_points'; // 旧 agari_event.points(総取得点)
+  static const agariKyotaku = 'kyotaku_points'; // うち供託
+
+  /// 一覧に出す和了点(本場を含み、供託を含まない)。agari_event の別名は a とする
+  static const agariDeclared = '(a.$agariRevenue - a.$agariKyotaku)';
   static const agariTile = 'agari_tile'; // 旧 agari_event.winning_tile
   static const agariYakuNameId = 'yaku_name_id'; // 旧 agari_yaku_event.name_id
   static const haipaiActor = 'actor_player_id'; // 旧 haipai_event.player_id
@@ -105,6 +109,7 @@ abstract final class DbSchema {
       'actor_player_id',
       'target_player_id',
       agariRevenue,
+      agariKyotaku,
       agariTile,
       'fu',
       'han',

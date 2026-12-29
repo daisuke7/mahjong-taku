@@ -320,8 +320,9 @@ class MeldRow extends StatelessWidget {
       );
     }
 
-    // 鳴いた牌以外を昇順に並べる
-    final others = withoutCalled(m.tiles, m.calledTile);
+    // 鳴いた牌(と加槓で加えた牌)以外を昇順に並べる
+    final isKakan = m.type == MeldType.kakan;
+    final others = withoutCalled(isKakan ? m.ponTiles : m.tiles, m.calledTile);
 
     // 加槓は横向き2枚(ポンの牌+足した牌)を縦に重ねる
     Widget called = TileWidget(
@@ -330,8 +331,8 @@ class MeldRow extends StatelessWidget {
       sideways: true,
       dora: _isDora(m.calledTile),
     );
-    if (m.type == MeldType.kakan) {
-      final stacked = Tile.takeFrom(others, m.calledTile)!;
+    if (isKakan) {
+      final stacked = m.addedTile;
       called = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
