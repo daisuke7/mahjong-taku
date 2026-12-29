@@ -6,6 +6,8 @@ import '../../engine/yaku.dart';
 import '../../engine/models.dart';
 import '../../engine/tile.dart';
 import 'guidebook.dart';
+import 'fold.dart';
+import 'table_layout.dart';
 import 'scroll_hint.dart';
 import 'tile_widget.dart';
 
@@ -780,19 +782,33 @@ class _OverlayShell extends StatelessWidget {
     return Positioned.fill(
       child: ColoredBox(
         color: Colors.black.withValues(alpha: 0.65),
+        // 半開きのときは、折り目の右(横長)か下(縦長)の片側に収める
         child: LayoutBuilder(
-          builder: (context, c) {
-            if (c.maxWidth >= minLayoutWidth) return panel;
-            final scale = c.maxWidth / minLayoutWidth;
-            return FittedBox(
-              fit: BoxFit.contain,
-              child: SizedBox(
-                width: minLayoutWidth,
-                height: c.maxHeight / scale,
-                child: panel,
+          builder: (context, area) => Padding(
+            padding: switch (halfOpenFoldInSafeArea(context)) {
+              null => EdgeInsets.zero,
+              final f when isVerticalFold(f) => EdgeInsets.only(
+                left: f.right.clamp(0, area.maxWidth),
               ),
-            );
-          },
+              final f => EdgeInsets.only(
+                top: f.bottom.clamp(0, area.maxHeight),
+              ),
+            },
+            child: LayoutBuilder(
+              builder: (context, c) {
+                if (c.maxWidth >= minLayoutWidth) return panel;
+                final scale = c.maxWidth / minLayoutWidth;
+                return FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: minLayoutWidth,
+                    height: c.maxHeight / scale,
+                    child: panel,
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );

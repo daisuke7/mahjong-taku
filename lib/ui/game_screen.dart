@@ -22,6 +22,7 @@ import 'widgets/advice_dialog.dart';
 import 'widgets/guidebook.dart';
 import 'widgets/rank_table.dart';
 import 'widgets/result_overlay.dart';
+import 'widgets/fold.dart';
 import 'widgets/table_layout.dart';
 import 'widgets/table_widgets.dart';
 import 'widgets/tile_widget.dart';
@@ -638,6 +639,7 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                     topBand: _topBandHeight,
                     rightInset: rightInset,
+                    fold: halfOpenFoldInSafeArea(context),
                   );
                   // 全面を覆う表示が出ているか。手牌が右の余白へ伸びているときは、
                   // 余白側の牌も覆う(覆わないとそこだけ見えて押せてしまう)
@@ -744,9 +746,9 @@ class _GameScreenState extends State<GameScreen> {
                           Positioned.fromRect(
                             rect: lay.tableRect,
                             child: Align(
-                              alignment: _bannerAlignment(
-                                _bannerSeat,
-                                view.youSeat,
+                              alignment: _offFold(
+                                _bannerAlignment(_bannerSeat, view.youSeat),
+                                lay,
                               ),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
@@ -834,7 +836,7 @@ class _GameScreenState extends State<GameScreen> {
                         Positioned.fromRect(
                           rect: lay.tableRect,
                           child: IgnorePointer(
-                            child: Stack(children: _emoteBubbles(view)),
+                            child: Stack(children: _emoteBubbles(view, lay)),
                           ),
                         ),
                         // 牌譜再生中: 左上に局シーク・ポーズ・一手送り、右に☆(お気に入り局)。
@@ -1018,17 +1020,24 @@ class _GameScreenState extends State<GameScreen> {
     };
   }
 
+  /// 折り目にかかる位置の表示を、折り目の左(横長)か上(縦長)へずらす。
+  Alignment _offFold(Alignment a, TableLayout lay) {
+    if (lay.fold == null) return a;
+    if (lay.isPortrait) return a.y.abs() < 0.25 ? Alignment(a.x, -0.25) : a;
+    return a.x.abs() < 0.25 ? Alignment(-0.25, a.y) : a;
+  }
+
   /// 各席の顔文字キャストを、そのプレイヤーの牌姿の近くに表示する。
-  List<Widget> _emoteBubbles(GameView view) {
+  List<Widget> _emoteBubbles(GameView view, TableLayout lay) {
     return [
       for (final entry in _activeEmotes.entries)
         Align(
-          alignment: switch ((entry.key - view.youSeat + 4) % 4) {
+          alignment: _offFold(switch ((entry.key - view.youSeat + 4) % 4) {
             0 => const Alignment(-0.5, 0.52), // 自分(下・左寄せで手牌/ボタンを避ける)
             1 => const Alignment(0.85, 0.02), // 下家(右)
             2 => const Alignment(0.0, -0.74), // 対面(上)
             _ => const Alignment(-0.85, 0.02), // 上家(左)
-          },
+          }, lay),
           child: Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -1085,7 +1094,13 @@ class _GameScreenState extends State<GameScreen> {
           padding: const EdgeInsets.only(left: 4),
           child: RotatedBox(
             quarterTurns: 1,
-            child: _seatArea(view, 3, riverW, showHidden: true),
+            child: _seatArea(
+              view,
+              3,
+              riverW,
+              showHidden: true,
+              foldGap: lay.isPortrait ? lay.foldGap : 0,
+            ),
           ),
         ),
       ),
@@ -1096,48 +1111,17 @@ class _GameScreenState extends State<GameScreen> {
           padding: const EdgeInsets.only(right: 4),
           child: RotatedBox(
             quarterTurns: 3,
-            child: _seatArea(view, 1, riverW, showHidden: true),
+            child: _seatArea(
+              view,
+              1,
+              riverW,
+              showHidden: true,
+              foldGap: lay.isPortrait ? lay.foldGap : 0,
+            ),
           ),
         ),
       ),
-      // 中央: 「対面の河 → 中央パネル → 自分の河」をひとつのセットとして
-      // 垂直中央寄せする。OverflowBox で高さ制約を外すため、河がどれだけ伸びても
-      // セットごと広がるだけで、パネルは一切縮まない(左右の河とも重ならない)。
-      Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        // 横長では手牌の上の領域に収める
-        bottom: lay.isPortrait ? 0 : handW * TileWidget.aspect + 12,
-        child: OverflowBox(
-          minHeight: 0,
-          maxHeight: double.infinity,
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              RotatedBox(
-                quarterTurns: 2,
-                child: _seatArea(view, 2, riverW, showHidden: true),
-              ),
-              SizedBox(height: riverW * 0.25),
-              GestureDetector(
-                onTap: () => showRankTable(context, view),
-                child: CenterPanel(view: view, scale: lay.centerScale),
-              ),
-              SizedBox(height: riverW * 0.25),
-              _seatArea(
-                view,
-                0,
-                riverW,
-                showHidden: false,
-                // 縦長では自分の副露を手牌の上の帯に置く
-                omitSelfMelds: lay.isPortrait,
-              ),
-            ],
-          ),
-        ),
-      ),
+      ..._centerStack(view, lay),
     ];
 
     // リーチ選択中は候補牌の上に待ち表示が出る(_riichiWaitLabel のミニ牌+
@@ -1156,7 +1140,11 @@ class _GameScreenState extends State<GameScreen> {
           // 狭すぎる画面では見せるだけで操作させない
           child: IgnorePointer(
             ignoring: lay.tooNarrow,
-            child: _myHand(view, handW),
+            child: _myHand(
+              view,
+              handW,
+              foldGap: lay.isPortrait ? 0 : lay.foldGap,
+            ),
           ),
         ),
       ),
@@ -1184,7 +1172,20 @@ class _GameScreenState extends State<GameScreen> {
                   bottom: lay.handH + 14 + riichiLift,
                   right: 8,
                 ),
-                child: _actionBar(view),
+                child: switch (lay.fold) {
+                  null => _actionBar(view),
+                  // 折り目の右側に収める
+                  final f => ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: max(0, lay.tableRect.right - f.right - 16),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.bottomRight,
+                      child: _actionBar(view),
+                    ),
+                  ),
+                },
               ),
             ),
         ]),
@@ -1244,6 +1245,115 @@ class _GameScreenState extends State<GameScreen> {
     ];
   }
 
+  /// 中央の列: 「対面の河 → 中央パネル → 自分の河」をひとつのセットとして
+  /// 垂直中央寄せする。OverflowBox で高さ制約を外すため、河がどれだけ伸びても
+  /// セットごと広がるだけで、パネルは一切縮まない(左右の河とも重ならない)。
+  /// 半開きの折り目が通るときは、折り目の両側に分ける。
+  List<Widget> _centerStack(GameView view, TableLayout lay) {
+    final riverW = lay.riverW;
+    final fold = lay.fold;
+    final gap = SizedBox(height: riverW * 0.25);
+    final across = RotatedBox(
+      quarterTurns: 2,
+      child: _seatArea(
+        view,
+        2,
+        riverW,
+        showHidden: true,
+        foldGap: lay.isPortrait ? 0 : lay.foldGap,
+      ),
+    );
+    final mine = _seatArea(
+      view,
+      0,
+      riverW,
+      showHidden: false,
+      // 縦長では自分の副露を手牌の上の帯に置く
+      omitSelfMelds: lay.isPortrait,
+      foldGap: lay.isPortrait ? 0 : lay.foldGap,
+    );
+    Widget panel(CenterPanelPart part) => GestureDetector(
+      onTap: () => showRankTable(context, view),
+      child: CenterPanel(view: view, scale: lay.centerScale, part: part),
+    );
+    Widget overflowing(Alignment alignment, List<Widget> children) =>
+        OverflowBox(
+          minHeight: 0,
+          maxHeight: double.infinity,
+          alignment: alignment,
+          child: Column(mainAxisSize: MainAxisSize.min, children: children),
+        );
+
+    if (lay.isPortrait && fold != null) {
+      // 横の折り目: 上に対面の河とパネルの上半分、下にパネルの下半分と自分の河
+      final half = (lay.tableRect.height - lay.foldGap) / 2;
+      return [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: half,
+          child: overflowing(Alignment.bottomCenter, [
+            across,
+            gap,
+            panel(CenterPanelPart.top),
+          ]),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: half,
+          child: overflowing(Alignment.topCenter, [
+            panel(CenterPanelPart.bottom),
+            gap,
+            mine,
+          ]),
+        ),
+      ];
+    }
+
+    return [
+      Positioned(
+        top: 0,
+        left: fold == null ? 0 : lay.handLeft,
+        right: fold == null ? 0 : lay.handRight,
+        // 横長では手牌の上の領域に収める
+        bottom: lay.isPortrait ? 0 : lay.handH + 12,
+        child: overflowing(Alignment.center, [
+          across,
+          gap,
+          if (fold == null)
+            panel(CenterPanelPart.whole)
+          else
+            // 縦の折り目: パネルを左右に分ける
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: panel(CenterPanelPart.left),
+                    ),
+                  ),
+                  SizedBox(width: lay.foldGap),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: panel(CenterPanelPart.right),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          gap,
+          mine,
+        ]),
+      ),
+    ];
+  }
+
   /// 手牌が下限より小さい画面で、操作ボタンの代わりに出す案内。
   Widget _tooNarrowNotice() {
     return FittedBox(
@@ -1268,6 +1378,7 @@ class _GameScreenState extends State<GameScreen> {
     double riverW, {
     required bool showHidden,
     bool omitSelfMelds = false,
+    double foldGap = 0,
   }) {
     final seat = (view.youSeat + rel) % 4;
     final react = _reactPrompt;
@@ -1277,6 +1388,7 @@ class _GameScreenState extends State<GameScreen> {
       riverTileWidth: riverW,
       showHiddenHand: showHidden,
       omitSelfMelds: omitSelfMelds,
+      foldGap: foldGap,
       doraKinds: TileWidget.doraKindsFrom(view.doraIndicators),
       highlightTile: react != null && react.fromSeat == seat
           ? react.tile
@@ -1284,7 +1396,8 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _myHand(GameView view, double tileW) {
+  /// [foldGap] が 0 より大きければ、中央の折り目の左右に半分ずつ分ける。
+  Widget _myHand(GameView view, double tileW, {double foldGap = 0}) {
     final prompt = _turnPrompt;
     final myTurn = prompt != null;
     final doraKinds = TileWidget.doraKindsFrom(view.doraIndicators);
@@ -1374,22 +1487,48 @@ class _GameScreenState extends State<GameScreen> {
       );
     }
 
-    return Row(
+    final tiles = <Widget>[
+      for (final t in view.hand)
+        Padding(
+          padding: EdgeInsets.only(right: tileW * 0.055),
+          child: tileButton(t),
+        ),
+    ];
+    // ツモ牌の枠は常に確保する。ツモ牌の有無で手牌の中央寄せ位置がずれると、
+    // 切ろうとしていた牌が動いて誤タップの原因になるため。
+    final drawn = <Widget>[
+      SizedBox(width: tileW * 0.4),
+      if (view.drawnTile != null)
+        tileButton(view.drawnTile!, isDrawn: true)
+      else
+        SizedBox(width: tileW), // ツモ牌ぶんの空き
+    ];
+    Widget row(List<Widget> children) => Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end, // 牌の下端をそろえる
+      children: children,
+    );
+    if (foldGap <= 0) return row([...tiles, ...drawn]);
+    // ツモ牌の枠を含めて半分ずつ(14 枚なら 7 枚ずつ)に分ける
+    final left = (tiles.length + 2) ~/ 2;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        for (final t in view.hand)
-          Padding(
-            padding: EdgeInsets.only(right: tileW * 0.055),
-            child: tileButton(t),
+        Expanded(
+          child: Align(
+            alignment: Alignment.bottomRight,
+            heightFactor: 1,
+            child: row(tiles.take(left).toList()),
           ),
-        // ツモ牌の枠は常に確保する。ツモ牌の有無で手牌の中央寄せ位置がずれると、
-        // 切ろうとしていた牌が動いて誤タップの原因になるため。
-        SizedBox(width: tileW * 0.4),
-        if (view.drawnTile != null)
-          tileButton(view.drawnTile!, isDrawn: true)
-        else
-          SizedBox(width: tileW), // ツモ牌ぶんの空き
+        ),
+        SizedBox(width: foldGap),
+        Expanded(
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            heightFactor: 1,
+            child: row([...tiles.skip(left), ...drawn]),
+          ),
+        ),
       ],
     );
   }

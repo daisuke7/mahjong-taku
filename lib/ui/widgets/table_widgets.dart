@@ -62,6 +62,9 @@ class DiscardRiver extends StatelessWidget {
   /// 一番新しい牌を「少し遅れて置かれる」演出でフェードインさせる(他家用)。
   final bool animateNewest;
 
+  /// 折り目に空ける幅。0 より大きければ、1 段を 3 枚ずつに分けて間を空ける。
+  final double foldGap;
+
   const DiscardRiver({
     super.key,
     required this.discards,
@@ -69,90 +72,105 @@ class DiscardRiver extends StatelessWidget {
     this.highlightTile,
     this.doraKinds = const {},
     this.animateNewest = false,
+    this.foldGap = 0,
   });
 
   @override
   Widget build(BuildContext context) {
     final visible = riverTiles(discards);
+    // 片側 3 枚 + 横向きの牌 1 枚ぶんの余裕
+    final halfW = tileWidth * (3 * 1.06 + TileWidget.aspect - 1);
+    Widget half(List<Widget> tiles) => SizedBox(
+      width: halfW,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: tiles),
+    );
     final rows = <Widget>[];
     for (var i = 0; i < visible.length; i += 6) {
       final chunk = visible.sublist(
         i,
         i + 6 > visible.length ? visible.length : i + 6,
       );
+      final tiles = <Widget>[
+        for (var j = 0; j < chunk.length; j++)
+          () {
+            final isNewest = i + j == visible.length - 1;
+            Widget tile = TileWidget(
+              tile: chunk[j].discard.tile,
+              width: tileWidth,
+              sideways: chunk[j].sideways,
+              dora: doraKinds.contains(Tile.normalize(chunk[j].discard.tile)),
+              // ツモ切りはごく薄く灰色にして手出しと見分けられるようにする
+              muted: chunk[j].discard.tsumogiri,
+              highlighted:
+                  highlightTile != null &&
+                  isNewest &&
+                  chunk[j].discard.tile == highlightTile,
+            );
+            // 最新牌は「消えてから置かれる」ように少し遅れて現れ、
+            // 視認性のためしばらく拡大表示してから通常サイズに収まる。
+            // order をキーにするので、新しい牌が来たときだけ再生される。
+            if (animateNewest && isNewest) {
+              // 拡大の膨らむ向き: 1・2段目は下(次の段側)へ、3段目以降は
+              // 下に伏せ牌が来るので上(前の段に重なる向き)へ。
+              // Transform は描画のみでレイアウトを動かさないため、
+              // 一時的な重なりとして許容する(段が後に描かれるので前段に
+              // 重なっても最新牌が上に見える)。
+              final anchor = (i ~/ 6) >= 2
+                  ? Alignment.bottomCenter
+                  : Alignment.topCenter;
+              tile = TweenAnimationBuilder<double>(
+                key: ValueKey('drop-${chunk[j].discard.order}'),
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 850),
+                builder: (context, t, child) {
+                  // 〜0.15: 透明(河に置かれるまでの「消えている」間)
+                  // 〜0.30: 拡大サイズのままフェードイン
+                  // 〜0.60: 拡大キープ(どの牌が切られたかを見せる時間)
+                  // 〜1.00: 通常サイズへ縮む
+                  final opacity = ((t - 0.15) / 0.15).clamp(0.0, 1.0);
+                  final shrink = Curves.easeOut.transform(
+                    ((t - 0.6) / 0.4).clamp(0.0, 1.0),
+                  );
+                  return Opacity(
+                    opacity: opacity,
+                    child: Transform.scale(
+                      scale: 1.45 - 0.45 * shrink,
+                      alignment: anchor,
+                      child: child,
+                    ),
+                  );
+                },
+                child: tile,
+              );
+            }
+            return Padding(
+              padding: EdgeInsets.all(tileWidth * 0.03),
+              child: tile,
+            );
+          }(),
+      ];
       rows.add(
         Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var j = 0; j < chunk.length; j++)
-              () {
-                final isNewest = i + j == visible.length - 1;
-                Widget tile = TileWidget(
-                  tile: chunk[j].discard.tile,
-                  width: tileWidth,
-                  sideways: chunk[j].sideways,
-                  dora: doraKinds.contains(
-                    Tile.normalize(chunk[j].discard.tile),
-                  ),
-                  // ツモ切りはごく薄く灰色にして手出しと見分けられるようにする
-                  muted: chunk[j].discard.tsumogiri,
-                  highlighted:
-                      highlightTile != null &&
-                      isNewest &&
-                      chunk[j].discard.tile == highlightTile,
-                );
-                // 最新牌は「消えてから置かれる」ように少し遅れて現れ、
-                // 視認性のためしばらく拡大表示してから通常サイズに収まる。
-                // order をキーにするので、新しい牌が来たときだけ再生される。
-                if (animateNewest && isNewest) {
-                  // 拡大の膨らむ向き: 1・2段目は下(次の段側)へ、3段目以降は
-                  // 下に伏せ牌が来るので上(前の段に重なる向き)へ。
-                  // Transform は描画のみでレイアウトを動かさないため、
-                  // 一時的な重なりとして許容する(段が後に描かれるので前段に
-                  // 重なっても最新牌が上に見える)。
-                  final anchor = (i ~/ 6) >= 2
-                      ? Alignment.bottomCenter
-                      : Alignment.topCenter;
-                  tile = TweenAnimationBuilder<double>(
-                    key: ValueKey('drop-${chunk[j].discard.order}'),
-                    tween: Tween(begin: 0, end: 1),
-                    duration: const Duration(milliseconds: 850),
-                    builder: (context, t, child) {
-                      // 〜0.15: 透明(河に置かれるまでの「消えている」間)
-                      // 〜0.30: 拡大サイズのままフェードイン
-                      // 〜0.60: 拡大キープ(どの牌が切られたかを見せる時間)
-                      // 〜1.00: 通常サイズへ縮む
-                      final opacity = ((t - 0.15) / 0.15).clamp(0.0, 1.0);
-                      final shrink = Curves.easeOut.transform(
-                        ((t - 0.6) / 0.4).clamp(0.0, 1.0),
-                      );
-                      return Opacity(
-                        opacity: opacity,
-                        child: Transform.scale(
-                          scale: 1.45 - 0.45 * shrink,
-                          alignment: anchor,
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: tile,
-                  );
-                }
-                return Padding(
-                  padding: EdgeInsets.all(tileWidth * 0.03),
-                  child: tile,
-                );
-              }(),
-          ],
+          children: foldGap > 0
+              ? [
+                  half(tiles.take(3).toList()),
+                  SizedBox(width: foldGap),
+                  half(tiles.skip(3).toList()),
+                ]
+              : tiles,
         ),
       );
     }
+    final width = foldGap > 0
+        ? halfW * 2 + foldGap
+        : tileWidth * 6.6 + tileWidth * TileWidget.aspect;
     // 4段目以降も伸びられるよう最小高のみ確保する(固定高だとあふれる)
     return ConstrainedBox(
       constraints: BoxConstraints(
-        minWidth: tileWidth * 6.6 + tileWidth * TileWidget.aspect,
-        maxWidth: tileWidth * 6.6 + tileWidth * TileWidget.aspect,
+        minWidth: width,
+        maxWidth: width,
         minHeight: tileWidth * TileWidget.aspect * 2.25,
       ),
       child: Column(
@@ -281,6 +299,9 @@ class HiddenHand extends StatefulWidget {
   /// 直近の打牌がツモ切りか(消える牌の位置: 右=ツモ切り / 中央=手出し)
   final bool tsumogiri;
 
+  /// 折り目に空ける幅。0 より大きければ、7 枚目の後ろに空ける。
+  final double foldGap;
+
   const HiddenHand({
     super.key,
     required this.count,
@@ -288,6 +309,7 @@ class HiddenHand extends StatefulWidget {
     required this.tileWidth,
     this.animOrder,
     this.tsumogiri = false,
+    this.foldGap = 0,
   });
 
   @override
@@ -323,20 +345,32 @@ class _HiddenHandState extends State<HiddenHand>
     final hasDrawn = widget.count > normal;
     final backs = hasDrawn ? widget.count - 1 : widget.count;
 
+    final tiles = <Widget>[
+      for (var i = 0; i < backs; i++)
+        Padding(
+          padding: EdgeInsets.only(right: w * 0.04),
+          child: TileWidget(tile: null, width: w),
+        ),
+      if (hasDrawn)
+        Padding(
+          padding: EdgeInsets.only(left: w * 0.35),
+          child: TileWidget(tile: null, width: w),
+        ),
+    ];
+    // 片側 6 枚 + ツモ牌(7.6 牌ぶん)が入る幅
+    Widget half(List<Widget> tiles, MainAxisAlignment align) => SizedBox(
+      width: w * 7.7,
+      child: Row(mainAxisAlignment: align, children: tiles),
+    );
     final row = Row(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < backs; i++)
-          Padding(
-            padding: EdgeInsets.only(right: w * 0.04),
-            child: TileWidget(tile: null, width: w),
-          ),
-        if (hasDrawn)
-          Padding(
-            padding: EdgeInsets.only(left: w * 0.35),
-            child: TileWidget(tile: null, width: w),
-          ),
-      ],
+      children: widget.foldGap > 0
+          ? [
+              half(tiles.take(7).toList(), MainAxisAlignment.end),
+              SizedBox(width: widget.foldGap),
+              half(tiles.skip(7).toList(), MainAxisAlignment.start),
+            ]
+          : tiles,
     );
 
     return Stack(
@@ -387,6 +421,9 @@ class SeatArea extends StatelessWidget {
   /// 自分の副露を手牌の上の帯に置くので、河の横には出さない。
   final bool omitSelfMelds;
 
+  /// この席の列を横切る折り目に空ける幅。無ければ 0。
+  final double foldGap;
+
   const SeatArea({
     super.key,
     required this.player,
@@ -397,6 +434,7 @@ class SeatArea extends StatelessWidget {
     this.doraKinds = const {},
     this.revealHand,
     this.omitSelfMelds = false,
+    this.foldGap = 0,
   });
 
   @override
@@ -407,6 +445,7 @@ class SeatArea extends StatelessWidget {
       highlightTile: highlightTile,
       doraKinds: doraKinds,
       animateNewest: showHiddenHand, // 他家のみ「置かれる」演出
+      foldGap: foldGap,
     );
     // 最新打牌(消える演出の起点)
     final lastDiscard = player.discards.isNotEmpty
@@ -447,6 +486,26 @@ class SeatArea extends StatelessWidget {
     }
 
     // 相手: 従来通り、河の下に「伏せ牌 + 副露」を横並びで置く。
+    final hand = revealHand != null
+        ? TileRow(
+            tiles: revealHand!,
+            tileWidth: riverTileWidth * 0.9,
+            doraKinds: doraKinds,
+          )
+        : HiddenHand(
+            count: player.handCount,
+            meldCount: player.melds.length,
+            tileWidth: riverTileWidth * 0.9,
+            animOrder: lastDiscard?.order,
+            tsumogiri: lastDiscard?.tsumogiri ?? false,
+            // 副露があるときは、伏せ牌と副露を折り目の両側に分ける
+            foldGap: meldRow == null ? foldGap : 0,
+          );
+    // 折り目の片側に収める。4 副露は 13 牌ぶん近くになるので縮小を許す
+    Widget half(Widget child, Alignment align) => SizedBox(
+      width: riverTileWidth * 11,
+      child: FittedBox(fit: BoxFit.scaleDown, alignment: align, child: child),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -455,21 +514,14 @@ class SeatArea extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (revealHand != null)
-              TileRow(
-                tiles: revealHand!,
-                tileWidth: riverTileWidth * 0.9,
-                doraKinds: doraKinds,
-              )
-            else
-              HiddenHand(
-                count: player.handCount,
-                meldCount: player.melds.length,
-                tileWidth: riverTileWidth * 0.9,
-                animOrder: lastDiscard?.order,
-                tsumogiri: lastDiscard?.tsumogiri ?? false,
-              ),
-            if (meldRow != null) ...[
+            if (meldRow == null)
+              hand
+            else if (foldGap > 0) ...[
+              half(hand, Alignment.centerRight),
+              SizedBox(width: foldGap),
+              half(meldRow, Alignment.centerLeft),
+            ] else ...[
+              hand,
               SizedBox(width: riverTileWidth * 0.5),
               meldRow,
             ],
@@ -480,57 +532,105 @@ class SeatArea extends StatelessWidget {
   }
 }
 
+/// 中央パネルのどの部分を描くか。半開きの折り目が卓の中央を通るとき、
+/// 折り目の両側に分けて置く。
+enum CenterPanelPart {
+  whole,
+
+  /// 縦の折り目の左: 上家・ドラと、中央の列(対面・局・自分)。
+  left,
+
+  /// 縦の折り目の右: 下家と残り枚数・供託。
+  right,
+
+  /// 横の折り目の上: 対面と、上家・局・下家の段。
+  top,
+
+  /// 横の折り目の下: ドラ・自分・残り枚数の段。
+  bottom,
+}
+
 /// 中央の情報パネル(局・本場・残り牌・ドラ・各家の点数)
 class CenterPanel extends StatelessWidget {
   final GameView view;
   final double scale; // 基準となる幅
+  final CenterPanelPart part;
 
-  const CenterPanel({super.key, required this.view, required this.scale});
+  const CenterPanel({
+    super.key,
+    required this.view,
+    required this.scale,
+    this.part = CenterPanelPart.whole,
+  });
+
+  /// 縦の折り目で分けたときの左の部分の幅([scale] に対する比)。左右の列と
+  /// 中央の列の比 5 : 4 : 5 から決める。
+  static const double leftPartRatio = 9.4 / 14;
+  static const double rightPartRatio = 5.4 / 14;
 
   @override
   Widget build(BuildContext context) {
+    Widget fit(Widget child) => Center(
+      child: FittedBox(fit: BoxFit.scaleDown, child: child),
+    );
+    // 左 | 局表示(大きく中央) | 右(卓を模した配置)
+    Widget middleRow() => Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(flex: 5, child: _chip(view, 3)),
+        Expanded(flex: 4, child: Center(child: _kyoku())),
+        Expanded(flex: 5, child: _chip(view, 1)),
+      ],
+    );
+    // 下段: [ドラ(左下・上家との間)] [自分] [残数・供託(右下・下家との間)]
+    Widget bottomRow() => Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(child: fit(_dora())),
+        _chip(view, 0),
+        Expanded(child: fit(_wallSticks())),
+      ],
+    );
+    Widget leftRow(Widget side, Widget center) => Row(
+      children: [
+        Expanded(flex: 5, child: side),
+        Expanded(flex: 4, child: fit(center)),
+      ],
+    );
+    final children = switch (part) {
+      CenterPanelPart.whole => [
+        _chip(view, 2),
+        middleRow(),
+        SizedBox(height: scale * 0.004),
+        bottomRow(),
+      ],
+      CenterPanelPart.top => [_chip(view, 2), middleRow()],
+      CenterPanelPart.bottom => [bottomRow()],
+      CenterPanelPart.left => [
+        leftRow(const SizedBox.shrink(), _chip(view, 2)),
+        leftRow(_chip(view, 3), _kyoku()),
+        SizedBox(height: scale * 0.004),
+        leftRow(fit(_dora()), _chip(view, 0)),
+      ],
+      CenterPanelPart.right => [
+        _chip(view, 1),
+        SizedBox(height: scale * 0.02),
+        fit(_wallSticks()),
+      ],
+    };
     return Container(
-      width: scale,
+      width: switch (part) {
+        CenterPanelPart.left => scale * leftPartRatio,
+        CenterPanelPart.right => scale * rightPartRatio,
+        _ => scale,
+      },
       padding: EdgeInsets.all(scale * 0.028),
       decoration: BoxDecoration(
         color: const Color(0xFF07270F).withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: const Color(0xFF2E7D32)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 対面
-          _chip(view, 2),
-          // 左 | 局表示(大きく中央) | 右(卓を模した配置)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(flex: 5, child: _chip(view, 3)),
-              Expanded(flex: 4, child: Center(child: _kyoku())),
-              Expanded(flex: 5, child: _chip(view, 1)),
-            ],
-          ),
-          SizedBox(height: scale * 0.004),
-          // 下段: [ドラ(左下・上家との間)] [自分] [残数・供託(右下・下家との間)]
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Center(
-                  child: FittedBox(fit: BoxFit.scaleDown, child: _dora()),
-                ),
-              ),
-              _chip(view, 0),
-              Expanded(
-                child: Center(
-                  child: FittedBox(fit: BoxFit.scaleDown, child: _wallSticks()),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: children),
     );
   }
 

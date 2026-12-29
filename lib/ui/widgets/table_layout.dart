@@ -16,6 +16,9 @@ enum TableOrientation {
 /// 縦長の構成にする大きさか。正方形は横長として扱う。
 bool isPortraitSize(Size size) => size.height > size.width;
 
+/// 折り目が縦に走っているか(左右に分ける)。false なら横に走る(上下に分ける)。
+bool isVerticalFold(Rect fold) => isPortraitSize(fold.size);
+
 /// 卓画面(対局・牌譜ビューア・読みクイズ)の寸法。
 ///
 /// 同じ寸法を画面ごとに別計算しないよう、ここに一元化する(CLAUDE.md §2)。
@@ -49,6 +52,10 @@ class TableLayout {
   final double handLeft;
   final double handRight;
 
+  /// 避けて配置する半開きの折り目([tableLayoutOf] の描画領域の座標)。横長では縦に、
+  /// 縦長では横に走る。避ける構成にしないときは null。
+  final Rect? fold;
+
   const TableLayout({
     required this.orientation,
     required this.riverW,
@@ -60,7 +67,14 @@ class TableLayout {
     this.handBottom = 0,
     this.handLeft = 0,
     this.handRight = 0,
+    this.fold,
   });
+
+  /// 折り目に空ける幅。折り目が無ければ 0。
+  double get foldGap => switch (fold) {
+    null => 0,
+    final f => isPortrait ? f.height : f.width,
+  };
 
   /// 手牌の列を、右の安全領域の余白まで伸ばしているか。
   bool get handUsesRightInset => handRight < 0;
@@ -98,8 +112,14 @@ const double edgeHandLeft = 28;
 /// 上の構成で、手牌の列と画面の右端の間に空ける幅。
 const double edgeHandRight = 12;
 
+/// 手牌を折り目の左右に分けたとき、多い側(6 枚 + 間隔 + ツモ牌)が占める牌の数。
+/// 6 × 1.055 + 0.4 + 1 = 7.73 に余白を足す。
+const double foldedHandUnits = 7.9;
+
 /// [size](安全領域を除いた描画領域)から卓の寸法を決める。
 ///
+/// - [fold]: 半開きの折り目(描画領域の座標)。横長では縦の折り目、縦長では横の
+///   折り目だけを避ける。
 /// - [rightInset]: [size] の右外にある安全領域の余白の幅。
 /// - [topBand]: 縦長で卓の上に確保する帯(閉じる・成績表などのボタン)の高さ。
 /// - [bottomBand]: 手牌とは別に、画面下端に確保する帯の高さ(読みクイズの解答バーなど)。
@@ -112,11 +132,20 @@ TableLayout tableLayoutOf(
   double bottomBand = 0,
   bool hasHand = true,
   double rightInset = 0,
+  Rect? fold,
 }) {
   final w = size.width;
   final h = size.height;
   if (!isPortraitSize(size)) {
-    final handW = hasHand ? min(w / 16.2, h / 6.2) : 0.0;
+    // 縦に走る折り目。左右とも卓の半分として使える幅があるときだけ避ける
+    final f = fold != null && isVerticalFold(fold) ? fold : null;
+    final half = f == null ? 0.0 : min(f.left, w - f.right);
+    final avoid = half > w * 0.25;
+    final handW = !hasHand
+        ? 0.0
+        : avoid
+        ? [w / 16.2, h / 6.2, half / foldedHandUnits].reduce(min)
+        : min(w / 16.2, h / 6.2);
     return TableLayout(
       orientation: TableOrientation.landscape,
       riverW: h / 24,
@@ -125,6 +154,10 @@ TableLayout tableLayoutOf(
       tableRect: Rect.fromLTWH(0, 0, w, h),
       stripH: 0,
       tooNarrow: hasHand && handW < minHandTileWidth,
+      // 手牌と中央の列は、折り目を中心にした左右対称の範囲に置く
+      handLeft: avoid ? f!.left - half : 0,
+      handRight: avoid ? w - f!.right - half : 0,
+      fold: avoid ? f : null,
     );
   }
 
@@ -133,6 +166,41 @@ TableLayout tableLayoutOf(
   final handRight = extendHand ? edgeHandRight - rightInset : 0.0;
   final handW = hasHand ? (w - handLeft - handRight) / portraitHandUnits : 0.0;
   final handBlock = hasHand ? handW * TileWidget.aspect + 8 : 0.0;
+  // 横に走る折り目: 卓の中心を折り目に合わせ、折り目の幅だけ縦に伸ばす
+  if (fold != null && !isVerticalFold(fold)) {
+    final gap = fold.height;
+    double halfOf(double strip) => min(
+      fold.top - topBand,
+      h - bottomBand - strip - handBlock - 8 - fold.bottom,
+    );
+    double strip0(double riverW) => hasHand ? max(56.0, riverW * 0.9 * 1.8) : 0;
+    final strip = strip0(w / portraitTableUnits);
+    final side = min(w, halfOf(strip) * 2);
+    if (side > w * 0.5) {
+      final riverW = side / portraitTableUnits;
+      final rect = Rect.fromLTWH(
+        (w - side) / 2,
+        fold.top - side / 2,
+        side,
+        side + gap,
+      );
+      return TableLayout(
+        orientation: TableOrientation.portrait,
+        riverW: riverW,
+        centerScale: riverW * portraitCenterUnits,
+        handW: handW,
+        tableRect: rect,
+        stripH: strip,
+        tooNarrow: hasHand && handW < minHandTileWidth,
+        handBottom: hasHand
+            ? h - bottomBand - rect.bottom - strip - handBlock - 8
+            : 0,
+        handLeft: handLeft,
+        handRight: handRight,
+        fold: fold,
+      );
+    }
+  }
   // 帯は「操作ボタン(高さ約 44)」と「自分の副露(加槓は横向き 2 枚重ね)」の高い方。
   // 副露の大きさは河の牌幅に依存するので、仮の一辺で一度求めてから決め直す。
   double stripOf(double riverW) => hasHand ? max(56.0, riverW * 0.9 * 1.8) : 0;

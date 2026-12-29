@@ -57,7 +57,8 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
 | 牌の表示名(「赤5萬」「東」`Tile.displayName`)・ドラ種集合 `Tile.doraKinds`・5→赤5 `Tile.redOf`・手牌から1枚抜く(実物優先、無ければ同種)`Tile.takeFrom` | `engine/tile.dart` |
 | 自風(席と親から `seatWindOf`) | `engine/models.dart` |
 | 河の表示規則(鳴かれた牌非表示・宣言牌横向きの移送 `riverDisplayPlan`) | `ui/widgets/table_widgets.dart` |
-| 卓の寸法(縦横の構成 `tableLayoutOf`: 縦横比で横長/縦長を決め、河・手牌・中央パネルの大きさと卓の領域を返す。手牌の下限 `minHandTileWidth`)・縦長かの判定 `isPortraitSize` | `ui/widgets/table_layout.dart` |
+| 卓の寸法(縦横の構成 `tableLayoutOf`: 縦横比で横長/縦長を決め、河・手牌・中央パネルの大きさと卓の領域を返す。手牌の下限 `minHandTileWidth`)・縦長かの判定 `isPortraitSize`・折り目の向き `isVerticalFold` | `ui/widgets/table_layout.dart` |
+| 半開きの折り目の取り出し(`halfOpenFoldOf`・`halfOpenFoldInSafeArea`。平らなら null) | `ui/widgets/fold.dart` |
 | 牌の色付け(ツモ切り=muted・ドラ強調(`doraKindsFrom` は `Tile.doraKinds` の呼び出しのみ)・グロー優先順位) | `ui/widgets/tile_widget.dart` |
 | 自分牌譜の日時・日付の書式 `ownPaifuStamp`/`ownPaifuDate`(`own_paifu_format.dart`)・一覧と読み込み `listOwnPaifu`/`loadOwnPaifu` | `paifu/own_paifu_files.dart` |
 | 手牌の枚数が合わない局(少牌・多牌)の判定 `hasTileCountFoul` | `paifu/kyoku_state.dart` |
