@@ -11,6 +11,7 @@ import '../net/transport.dart';
 import '../session/suspend.dart';
 import '../session/suspend_store.dart';
 import 'game_screen.dart';
+import 'widgets/fold_layout.dart';
 
 class JoinScreen extends StatefulWidget {
   final String playerName;
@@ -322,7 +323,11 @@ class _JoinScreenState extends State<JoinScreen> {
         title: Text(_session == null ? '部屋に入る' : '開始を待っています…'),
         backgroundColor: Colors.transparent,
       ),
-      body: SafeArea(child: _session != null ? _waitingBody() : _searchBody()),
+      body: SafeArea(
+        child: _session != null
+            ? FoldSide(child: _waitingBody())
+            : _searchBody(),
+      ),
     );
   }
 
@@ -460,187 +465,175 @@ class _JoinScreenState extends State<JoinScreen> {
   Widget _searchBody() {
     final hasAny =
         _lanRooms.isNotEmpty || _nearbyRooms.isNotEmpty || _bleRooms.isNotEmpty;
-    return Row(
-      children: [
-        Expanded(
-          flex: 3,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return TwoPanes(
+      first: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_guestSaved != null) _resumeCard(),
+            const Row(
               children: [
-                if (_guestSaved != null) _resumeCard(),
-                const Row(
-                  children: [
-                    Text(
-                      '見つかった部屋',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(width: 10),
-                    SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ],
+                Text(
+                  '見つかった部屋',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: !hasAny
-                      ? Center(
-                          child: Text(
-                            '同じWi-Fi内・近く(${nearbySupported ? '同じOS同士' : '非対応'})・BLE の部屋を探しています…\n'
-                            '見つからないときは右のIP入力かテザリングを使ってください',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: Colors.white54),
-                          ),
-                        )
-                      : ListView(
-                          children: [
-                            for (final room in _lanRooms)
-                              Card(
-                                color: const Color(0xFF1B4D2B),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.wifi,
-                                    color: Color(0xFFFFE082),
-                                  ),
-                                  title: Text(room.name),
-                                  subtitle: Text(
-                                    'Wi-Fi経由 ${room.host}:${room.port}',
-                                    style: const TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  trailing: const Icon(Icons.login),
-                                  onTap: _connecting
-                                      ? null
-                                      : () => _connectLan(room.host, room.port),
-                                ),
-                              ),
-                            for (final room in _nearbyRooms)
-                              Card(
-                                color: const Color(0xFF13424E),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.bluetooth_searching,
-                                    color: Color(0xFF80DEEA),
-                                  ),
-                                  title: Text(room.name),
-                                  subtitle: const Text(
-                                    '近距離接続(Wi-Fi不要・同じOS同士)',
-                                    style: TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  trailing: const Icon(Icons.login),
-                                  onTap: _connecting
-                                      ? null
-                                      : () => _connectNearby(room),
-                                ),
-                              ),
-                            for (final room in _bleRooms)
-                              Card(
-                                color: const Color(0xFF1E3A5F),
-                                child: ListTile(
-                                  leading: const Icon(
-                                    Icons.bluetooth,
-                                    color: Color(0xFF82B1FF),
-                                  ),
-                                  title: Text(room.name),
-                                  subtitle: const Text(
-                                    'BLE接続(Wi-Fi不要・iPhone/Android混合可)',
-                                    style: TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  trailing: const Icon(Icons.login),
-                                  onTap: _connecting
-                                      ? null
-                                      : () => _connectBle(room),
-                                ),
-                              ),
-                          ],
-                        ),
+                SizedBox(width: 10),
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                if (_nearbyError != null)
-                  Text(
-                    '近距離接続: $_nearbyError',
-                    style: const TextStyle(
-                      color: Colors.orangeAccent,
-                      fontSize: 11,
-                    ),
-                  ),
-                if (_bleError != null)
-                  Text(
-                    'BLE接続: $_bleError',
-                    style: const TextStyle(
-                      color: Colors.orangeAccent,
-                      fontSize: 11,
-                    ),
-                  ),
               ],
             ),
-          ),
-        ),
-        Container(width: 1, color: Colors.white12),
-        Expanded(
-          flex: 2,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'IPアドレスで接続',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'ホスト画面に表示されているアドレスを入力',
-                    style: TextStyle(color: Colors.white70, fontSize: 12.5),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _ipController,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      hintText: '例: 192.168.1.23',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+            const SizedBox(height: 6),
+            Expanded(
+              child: !hasAny
+                  ? Center(
+                      child: Text(
+                        '同じWi-Fi内・近く(${nearbySupported ? '同じOS同士' : '非対応'})・BLE の部屋を探しています…\n'
+                        '見つからないときはIP入力かテザリングを使ってください',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                    )
+                  : ListView(
+                      children: [
+                        for (final room in _lanRooms)
+                          Card(
+                            color: const Color(0xFF1B4D2B),
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.wifi,
+                                color: Color(0xFFFFE082),
+                              ),
+                              title: Text(room.name),
+                              subtitle: Text(
+                                'Wi-Fi経由 ${room.host}:${room.port}',
+                                style: const TextStyle(
+                                  color: Colors.white38,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              trailing: const Icon(Icons.login),
+                              onTap: _connecting
+                                  ? null
+                                  : () => _connectLan(room.host, room.port),
+                            ),
+                          ),
+                        for (final room in _nearbyRooms)
+                          Card(
+                            color: const Color(0xFF13424E),
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.bluetooth_searching,
+                                color: Color(0xFF80DEEA),
+                              ),
+                              title: Text(room.name),
+                              subtitle: const Text(
+                                '近距離接続(Wi-Fi不要・同じOS同士)',
+                                style: TextStyle(
+                                  color: Colors.white38,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              trailing: const Icon(Icons.login),
+                              onTap: _connecting
+                                  ? null
+                                  : () => _connectNearby(room),
+                            ),
+                          ),
+                        for (final room in _bleRooms)
+                          Card(
+                            color: const Color(0xFF1E3A5F),
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.bluetooth,
+                                color: Color(0xFF82B1FF),
+                              ),
+                              title: Text(room.name),
+                              subtitle: const Text(
+                                'BLE接続(Wi-Fi不要・iPhone/Android混合可)',
+                                style: TextStyle(
+                                  color: Colors.white38,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              trailing: const Icon(Icons.login),
+                              onTap: _connecting
+                                  ? null
+                                  : () => _connectBle(room),
+                            ),
+                          ),
+                      ],
                     ),
-                    onSubmitted: (_) => _connectManual(),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton(
-                    onPressed: _connecting ? null : _connectManual,
-                    child: Text(_connecting ? '接続中…' : '接続'),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(color: Colors.white12),
-                  const Text(
-                    'つながらないときは',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    '・共通のWi-Fiがない場合は、誰か1人のスマホで「テザリング(インターネット共有)」をONにして、全員そのWi-Fiに接続してください(通信はその場で完結し、データはほぼ消費しません)\n'
-                    '・iPhone同士/Android同士なら「近距離接続」でWi-Fiなしでも接続できます(iPhoneとAndroidの近距離直結はOSの制約で不可)',
-                    style: TextStyle(color: Colors.white54, fontSize: 11.5),
-                  ),
-                ],
-              ),
             ),
+            if (_nearbyError != null)
+              Text(
+                '近距離接続: $_nearbyError',
+                style: const TextStyle(
+                  color: Colors.orangeAccent,
+                  fontSize: 11,
+                ),
+              ),
+            if (_bleError != null)
+              Text(
+                'BLE接続: $_bleError',
+                style: const TextStyle(
+                  color: Colors.orangeAccent,
+                  fontSize: 11,
+                ),
+              ),
+          ],
+        ),
+      ),
+      second: Padding(
+        padding: const EdgeInsets.all(12),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'IPアドレスで接続',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'ホスト画面に表示されているアドレスを入力',
+                style: TextStyle(color: Colors.white70, fontSize: 12.5),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _ipController,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  hintText: '例: 192.168.1.23',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onSubmitted: (_) => _connectManual(),
+              ),
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: _connecting ? null : _connectManual,
+                child: Text(_connecting ? '接続中…' : '接続'),
+              ),
+              const SizedBox(height: 16),
+              const Divider(color: Colors.white12),
+              const Text(
+                'つながらないときは',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '・共通のWi-Fiがない場合は、誰か1人のスマホで「テザリング(インターネット共有)」をONにして、全員そのWi-Fiに接続してください(通信はその場で完結し、データはほぼ消費しません)\n'
+                '・iPhone同士/Android同士なら「近距離接続」でWi-Fiなしでも接続できます(iPhoneとAndroidの近距離直結はOSの制約で不可)',
+                style: TextStyle(color: Colors.white54, fontSize: 11.5),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

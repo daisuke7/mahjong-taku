@@ -15,6 +15,8 @@ import '../engine/call_options.dart';
 import '../engine/tile.dart';
 import '../record/rec_paifu_store.dart';
 import '../record/record_engine.dart';
+import 'widgets/fold_layout.dart';
+import 'widgets/result_overlay.dart';
 import 'widgets/table_widgets.dart' show riverDisplayPlan;
 import 'widgets/table_layout.dart';
 import 'widgets/tile_widget.dart';
@@ -118,8 +120,7 @@ class _RecordSetupScreenState extends State<RecordSetupScreen> {
         backgroundColor: const Color(0xFF10331C),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        child: FoldListView(
           children: [
             const Text(
               'プレイヤー名(起家から席順・空欄は 東家/南家/…)',
@@ -765,7 +766,8 @@ class _RecordScreenState extends State<RecordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ended = eng.phase == 'ended';
+    final resultShown =
+        eng.phase == 'ended' && !_resultHidden && !widget.backfill;
     return PopScope(
       canPop: widget.backfill,
       onPopInvokedWithResult: (didPop, _) {
@@ -773,46 +775,71 @@ class _RecordScreenState extends State<RecordScreen> {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF0B2B14),
-        body: SafeArea(
-          child: Stack(
-            children: [
-              LayoutBuilder(
-                builder: (context, c) {
-                  // 縦長の画面では、牌パレットと操作ボタンを 4 家の下に置く
-                  // (docs/portrait-layout-design.md)。
-                  final portrait = isPortraitSize(c.biggest);
-                  return Column(
-                    children: [
-                      _topBar(),
-                      Expanded(
-                        child: portrait
-                            ? _leftPanel()
-                            : Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(child: _leftPanel()),
-                                  _rightPanel(),
-                                ],
-                              ),
-                      ),
-                      if (portrait)
-                        SizedBox(
-                          height: widget.backfill ? 190 : 260,
-                          child: _rightPanel(width: c.maxWidth),
+        body: ShadeInsets(
+          shade: resultShown ? _resultShade : null,
+          child: SafeArea(
+            child: Stack(
+              children: [
+                FoldBuilder(
+                  builder: (context, fold, area) {
+                    final Widget body;
+                    if (fold != null && isVerticalFold(fold)) {
+                      // 半開き: 4 家を左、牌パレットと操作ボタンを右に分ける
+                      body = Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(width: fold.left, child: _leftPanel()),
+                          SizedBox(width: fold.width),
+                          _rightPanel(width: area.width - fold.right),
+                        ],
+                      );
+                    } else if (isPortraitSize(area)) {
+                      // 縦長の画面では、牌パレットと操作ボタンを 4 家の下に置く
+                      // (docs/portrait-layout-design.md)。半開きなら折り目で分ける
+                      body = Column(
+                        children: [
+                          Expanded(child: _leftPanel()),
+                          if (fold != null) SizedBox(height: fold.height),
+                          SizedBox(
+                            height: fold != null
+                                ? area.height - fold.bottom
+                                : widget.backfill
+                                ? 190
+                                : 260,
+                            child: _rightPanel(width: area.width),
+                          ),
+                        ],
+                      );
+                    } else {
+                      body = Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: _leftPanel()),
+                          _rightPanel(),
+                        ],
+                      );
+                    }
+                    return Column(
+                      children: [
+                        _topBar(
+                          fold != null && isVerticalFold(fold) ? fold : null,
                         ),
-                    ],
-                  );
-                },
-              ),
-              if (ended && !_resultHidden && !widget.backfill) _resultOverlay(),
-            ],
+                        Expanded(child: body),
+                      ],
+                    );
+                  },
+                ),
+                if (resultShown) _resultOverlay(),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _topBar() {
+  /// [fold] は縦の折り目。あれば、局の情報を左、案内とボタンを右に分ける。
+  Widget _topBar(Rect? fold) {
     final inEdit =
         _editSeat != null ||
         _fillEventIndex != null ||
@@ -829,7 +856,9 @@ class _RecordScreenState extends State<RecordScreen> {
             // 局・供託・残り枚数・ドラ。幅の狭い画面では縮小して、案内と
             // ボタンの場所を残す(横長では上限に届かず等倍のまま)
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.45),
+              constraints: fold == null
+                  ? BoxConstraints(maxWidth: box.maxWidth * 0.45)
+                  : BoxConstraints.tightFor(width: fold.left - 8),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -856,7 +885,7 @@ class _RecordScreenState extends State<RecordScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            SizedBox(width: fold?.width ?? 6),
             Expanded(
               child: Text(
                 _guide,
@@ -1246,6 +1275,8 @@ class _RecordScreenState extends State<RecordScreen> {
     );
   }
 
+  static const _resultShade = Colors.black54;
+
   Widget _resultOverlay() {
     final r = eng.result!;
     final lines = <String>[];
@@ -1276,113 +1307,116 @@ class _RecordScreenState extends State<RecordScreen> {
         '流局 — ${tenpaiSummary([for (final s in r.tenpaiSeats) eng.names[s]])}',
       );
     }
-    return Container(
-      color: Colors.black54,
-      alignment: Alignment.center,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 420),
-        margin: const EdgeInsets.all(16),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF14401F),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF2E7D32)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${kyokuLabel(eng.roundWind, eng.kyokuNum, honba: eng.honba, alwaysHonba: true, honbaSep: ' ')} 終了',
-              style: const TextStyle(
-                color: Color(0xFF81C784),
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-              ),
+    return ColoredBox(
+      color: _resultShade,
+      child: FoldSide(
+        child: Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 420),
+            margin: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF14401F),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF2E7D32)),
             ),
-            const SizedBox(height: 6),
-            for (final l in lines)
-              Text(
-                l,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 12),
-              ),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < 4; i++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Column(
-                      children: [
-                        Text(
-                          eng.names[i],
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 10,
-                          ),
-                        ),
-                        Text(
-                          '${r.endScores[i]}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                          ),
-                        ),
-                        Text(
-                          formatSignedPoints(r.scoreChanges[i], zero: '+0'),
-                          style: TextStyle(
-                            color: r.scoreChanges[i] >= 0
-                                ? const Color(0xFF81C784)
-                                : const Color(0xFFEF9A9A),
-                            fontSize: 10,
-                          ),
-                        ),
-                      ],
-                    ),
+                Text(
+                  '${kyokuLabel(eng.roundWind, eng.kyokuNum, honba: eng.honba, alwaysHonba: true, honbaSep: ' ')} 終了',
+                  style: const TextStyle(
+                    color: Color(0xFF81C784),
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
                   ),
+                ),
+                const SizedBox(height: 6),
+                for (final l in lines)
+                  Text(
+                    l,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < 4; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Column(
+                          children: [
+                            Text(
+                              eng.names[i],
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10,
+                              ),
+                            ),
+                            Text(
+                              '${r.endScores[i]}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                            ),
+                            Text(
+                              formatSignedPoints(r.scoreChanges[i], zero: '+0'),
+                              style: TextStyle(
+                                color: r.scoreChanges[i] >= 0
+                                    ? const Color(0xFF81C784)
+                                    : const Color(0xFFEF9A9A),
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: () => _run(eng.undo),
+                      child: const Text('↩︎ 取消'),
+                    ),
+                    TextButton(
+                      // 開示で判明した牌で「?」や手牌を埋めてから次局へ進める
+                      onPressed: () => setState(() => _resultHidden = true),
+                      child: const Text('牌を埋める'),
+                    ),
+                    const SizedBox(width: 8),
+                    // 南4局(以降)で親が流れたら半荘終了(西入は無い)。
+                    // 親の連荘(和了・テンパイ)は規定により強制
+                    // (Mリーグにアガリやめ・テンパイやめは無い)。
+                    if (!(eng.isAllLastEnd && !r.dealerContinues)) ...[
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF2E7D32),
+                        ),
+                        onPressed: _nextKyoku,
+                        child: const Text('次の局へ'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: Color(0xFF2E7D32)),
+                      ),
+                      onPressed: () => _finishGame(settle: true),
+                      child: const Text(
+                        '試合終了(精算)',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                TextButton(
-                  onPressed: () => _run(eng.undo),
-                  child: const Text('↩︎ 取消'),
-                ),
-                TextButton(
-                  // 開示で判明した牌で「?」や手牌を埋めてから次局へ進める
-                  onPressed: () => setState(() => _resultHidden = true),
-                  child: const Text('牌を埋める'),
-                ),
-                const SizedBox(width: 8),
-                // 南4局(以降)で親が流れたら半荘終了(西入は無い)。
-                // 親の連荘(和了・テンパイ)は規定により強制
-                // (Mリーグにアガリやめ・テンパイやめは無い)。
-                if (!(eng.isAllLastEnd && !r.dealerContinues)) ...[
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2E7D32),
-                    ),
-                    onPressed: _nextKyoku,
-                    child: const Text('次の局へ'),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFF2E7D32)),
-                  ),
-                  onPressed: () => _finishGame(settle: true),
-                  child: const Text(
-                    '試合終了(精算)',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1644,152 +1678,165 @@ class _WinFillScreenState extends State<_WinFillScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF0B2B14),
       body: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              color: const Color(0xFF10331C),
-              child: Row(
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Color(0xFF81C784),
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _uraMode
-                          ? '裏ドラ表示牌をタップ(${_ura.length}枚)'
-                          : 'あと${(_capacity - _tiles.length).clamp(0, 13)}枚 — '
-                                'パレットから写す(牌タップで戻せる)',
+        child: FoldSide(
+          child: Column(
+            children: [
+              Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                color: const Color(0xFF10331C),
+                child: Row(
+                  children: [
+                    Text(
+                      title,
                       style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 11,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text(
-                      'キャンセル',
-                      style: TextStyle(fontSize: 11, color: Colors.white54),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // 手の内+和了牌の表示
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < _tiles.length; i++)
-                    GestureDetector(
-                      onTap: () => setState(() => _tiles.removeAt(i)),
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 2),
-                        child: TileWidget(tile: _tiles[i], width: 24),
+                        color: Color(0xFF81C784),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                  for (var i = _tiles.length; i < _capacity; i++)
-                    const Padding(
-                      padding: EdgeInsets.only(right: 2),
-                      child: TileWidget(tile: null, width: 24),
-                    ),
-                  if (widget.winTile != null) ...[
                     const SizedBox(width: 8),
-                    TileWidget(tile: widget.winTile, width: 24, drawn: true),
-                  ],
-                  if (_winnerRiichi && !widget.tenpaiMode) ...[
-                    const SizedBox(width: 12),
-                    const Text(
-                      '裏:',
-                      style: TextStyle(color: Colors.white54, fontSize: 11),
-                    ),
-                    for (var i = 0; i < _ura.length; i++)
-                      GestureDetector(
-                        onTap: () => setState(() => _ura.removeAt(i)),
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 2),
-                          child: TileWidget(tile: _ura[i], width: 24),
+                    Expanded(
+                      child: Text(
+                        _uraMode
+                            ? '裏ドラ表示牌をタップ(${_ura.length}枚)'
+                            : 'あと${(_capacity - _tiles.length).clamp(0, 13)}枚 — '
+                                  'パレットから写す(牌タップで戻せる)',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text(
+                        'キャンセル',
+                        style: TextStyle(fontSize: 11, color: Colors.white54),
+                      ),
+                    ),
                   ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: _TilePalette(
-                  onTap: _onPalette,
-                  countOf: _extraCount,
-                  redSeen: _redSeenHere,
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (_winnerRiichi && !widget.tenpaiMode) ...[
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(
-                          color: _uraMode
-                              ? const Color(0xFFFFD54F)
-                              : const Color(0xFF2E7D32),
+              // 手の内+和了牌の表示
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                // 裏ドラを並べて幅が足りないときは、列ごと縮小する
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < _tiles.length; i++)
+                        GestureDetector(
+                          onTap: () => setState(() => _tiles.removeAt(i)),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 2),
+                            child: TileWidget(tile: _tiles[i], width: 24),
+                          ),
                         ),
-                      ),
-                      onPressed: () => setState(() => _uraMode = !_uraMode),
-                      child: Text(
-                        _uraMode ? '手牌に戻る' : '裏ドラを写す',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
+                      for (var i = _tiles.length; i < _capacity; i++)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 2),
+                          child: TileWidget(tile: null, width: 24),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2E7D32),
-                    ),
-                    onPressed: _complete
-                        ? () => Navigator.pop(
-                            context,
-                            _WinFillResult(hand13: List.of(_tiles), ura: _ura),
-                          )
-                        : null,
-                    child: Text(
-                      widget.tenpaiMode ? '開示を確定' : '和了確定(自動計算)',
-                      style: const TextStyle(fontSize: 12),
-                    ),
+                      if (widget.winTile != null) ...[
+                        const SizedBox(width: 8),
+                        TileWidget(
+                          tile: widget.winTile,
+                          width: 24,
+                          drawn: true,
+                        ),
+                      ],
+                      if (_winnerRiichi && !widget.tenpaiMode) ...[
+                        const SizedBox(width: 12),
+                        const Text(
+                          '裏:',
+                          style: TextStyle(color: Colors.white54, fontSize: 11),
+                        ),
+                        for (var i = 0; i < _ura.length; i++)
+                          GestureDetector(
+                            onTap: () => setState(() => _ura.removeAt(i)),
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: TileWidget(tile: _ura[i], width: 24),
+                            ),
+                          ),
+                      ],
+                    ],
                   ),
-                  if (!widget.tenpaiMode) ...[
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: _manual,
-                      child: const Text(
-                        '手牌が読み取れない(点数を手動入力)',
-                        style: TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: _TilePalette(
+                    onTap: _onPalette,
+                    countOf: _extraCount,
+                    redSeen: _redSeenHere,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (_winnerRiichi && !widget.tenpaiMode) ...[
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(
+                            color: _uraMode
+                                ? const Color(0xFFFFD54F)
+                                : const Color(0xFF2E7D32),
+                          ),
+                        ),
+                        onPressed: () => setState(() => _uraMode = !_uraMode),
+                        child: Text(
+                          _uraMode ? '手牌に戻る' : '裏ドラを写す',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2E7D32),
+                      ),
+                      onPressed: _complete
+                          ? () => Navigator.pop(
+                              context,
+                              _WinFillResult(
+                                hand13: List.of(_tiles),
+                                ura: _ura,
+                              ),
+                            )
+                          : null,
+                      child: Text(
+                        widget.tenpaiMode ? '開示を確定' : '和了確定(自動計算)',
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
+                    if (!widget.tenpaiMode) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: _manual,
+                        child: const Text(
+                          '手牌が読み取れない(点数を手動入力)',
+                          style: TextStyle(color: Colors.white54, fontSize: 11),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

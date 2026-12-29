@@ -16,7 +16,7 @@ const portraitSizes = [
   Size(375, 667), // iPhone SE 縦
   Size(360, 640), // 幅の狭い Android 縦
   Size(320, 568), // 想定する最小(操作は難しくても、あふれは出さない)
-  Size(669, 951), // iPhone Duo 内側(第三者情報・未確認)
+  Size(669, 951), // iPhone Duo 内側
 ];
 
 Future<void> pumpAt(

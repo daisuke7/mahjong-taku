@@ -39,13 +39,36 @@ Rect? halfOpenFoldOf(Iterable<DisplayFeature> features) {
 double _half(double thickness) =>
     (thickness < minFoldGap ? minFoldGap : thickness) / 2;
 
-/// 安全領域の左上を原点にした、半開きの折り目の位置。無ければ null。
-Rect? halfOpenFoldInSafeArea(BuildContext context) {
+/// 半開きの折り目を、大きさ [area] の領域の座標に直す。無ければ null。
+///
+/// 領域は安全領域の内側にあって、左端と下端が安全領域に接していること
+/// (`Scaffold` の body の `SafeArea` の中)。上に `AppBar` があってもよい。
+Rect? localFoldOf(BuildContext context, Size area) {
   final fold = halfOpenFoldOf(MediaQuery.displayFeaturesOf(context));
   if (fold == null) return null;
-  final padding = MediaQuery.paddingOf(context);
-  return fold.shift(Offset(-padding.left, -padding.top));
+  // SafeArea の中では MediaQuery の余白が 0 になっているので、画面から読む
+  final view = View.of(context);
+  final ratio = view.devicePixelRatio;
+  final bottom =
+      (view.viewInsets.bottom > view.padding.bottom
+          ? view.viewInsets.bottom
+          : view.padding.bottom) /
+      ratio;
+  final top = view.physicalSize.height / ratio - bottom - area.height;
+  final local = fold.shift(Offset(-view.padding.left / ratio, -top));
+  // 領域の途中を通らない折り目は避けなくてよい
+  final inside = isVerticalFold(local)
+      ? local.left > 0 && local.right < area.width
+      : local.top > 0 && local.bottom < area.height;
+  return inside ? local : null;
 }
+
+/// 折り目の右(縦の折り目)か下(横の折り目)の片側に収めるための余白。
+EdgeInsets foldSideInsets(Rect? fold) => switch (fold) {
+  null => EdgeInsets.zero,
+  final f when isVerticalFold(f) => EdgeInsets.only(left: f.right),
+  final f => EdgeInsets.only(top: f.bottom),
+};
 
 /// iOS 側(ios/Runner/SceneDelegate.swift)が送る [左, 上, 幅, 高さ] を、半開きの
 /// 折り目に直す。折り目が無いとき(空)や形が違うときは null。

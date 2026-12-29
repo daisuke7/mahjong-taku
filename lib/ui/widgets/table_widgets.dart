@@ -5,6 +5,7 @@ import '../../engine/paifu_record.dart';
 import '../../engine/meld.dart';
 import '../../engine/models.dart';
 import '../../engine/tile.dart';
+import 'table_layout.dart';
 import 'tile_widget.dart';
 
 /// 河に見える牌と、その牌を横向きに描くかを組にしたもの。
@@ -437,6 +438,26 @@ class SeatArea extends StatelessWidget {
     this.foldGap = 0,
   });
 
+  /// 開いた手牌。[gap] が 0 より大きければ、折り目の両側に 7 枚と残りに分ける。
+  Widget _revealed(double gap) {
+    final w = riverTileWidth * 0.9;
+    Widget row(Iterable<int> tiles) =>
+        TileRow(tiles: tiles.toList(), tileWidth: w, doraKinds: doraKinds);
+    if (gap <= 0) return row(revealHand!);
+    Widget half(Iterable<int> tiles, Alignment align) => SizedBox(
+      width: w * 7.7,
+      child: Align(alignment: align, heightFactor: 1, child: row(tiles)),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        half(revealHand!.take(7), Alignment.centerRight),
+        SizedBox(width: gap),
+        half(revealHand!.skip(7), Alignment.centerLeft),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final river = DiscardRiver(
@@ -487,11 +508,7 @@ class SeatArea extends StatelessWidget {
 
     // 相手: 従来通り、河の下に「伏せ牌 + 副露」を横並びで置く。
     final hand = revealHand != null
-        ? TileRow(
-            tiles: revealHand!,
-            tileWidth: riverTileWidth * 0.9,
-            doraKinds: doraKinds,
-          )
+        ? _revealed(meldRow == null ? foldGap : 0)
         : HiddenHand(
             count: player.handCount,
             meldCount: player.melds.length,
@@ -528,6 +545,109 @@ class SeatArea extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// 卓の中央の列: 「対面の河 → 中央パネル → 自分の河」をひとつのセットとして
+/// 垂直中央寄せする。河がどれだけ伸びてもセットごと広がるだけで、パネルは縮まない。
+/// 半開きの折り目が通るときは、折り目の両側に分ける。
+class CenterStack extends StatelessWidget {
+  final TableLayout lay;
+
+  /// 対面の席(ここで 180° 回す)。
+  final Widget across;
+  final Widget mine;
+  final Widget Function(CenterPanelPart part) panel;
+
+  /// 下に空ける高さ(横長の手牌など)。
+  final double bottom;
+
+  /// 高さが足りないとき、はみ出す代わりにセットごと縮小する(読みクイズ)。
+  final bool shrink;
+
+  const CenterStack({
+    super.key,
+    required this.lay,
+    required this.across,
+    required this.mine,
+    required this.panel,
+    this.bottom = 0,
+    this.shrink = false,
+  });
+
+  Widget _fit(Alignment alignment, List<Widget> children) {
+    final column = Column(mainAxisSize: MainAxisSize.min, children: children);
+    return shrink
+        ? FittedBox(fit: BoxFit.scaleDown, alignment: alignment, child: column)
+        : OverflowBox(
+            minHeight: 0,
+            maxHeight: double.infinity,
+            alignment: alignment,
+            child: column,
+          );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = SizedBox(height: lay.riverW * 0.25);
+    final top = RotatedBox(quarterTurns: 2, child: across);
+    if (lay.isPortrait && lay.fold != null) {
+      // 横の折り目: 上に対面の河とパネルの上半分、下にパネルの下半分と自分の河
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _fit(Alignment.bottomCenter, [
+              top,
+              gap,
+              panel(CenterPanelPart.top),
+            ]),
+          ),
+          SizedBox(height: lay.foldGap),
+          Expanded(
+            child: _fit(Alignment.topCenter, [
+              panel(CenterPanelPart.bottom),
+              gap,
+              mine,
+            ]),
+          ),
+        ],
+      );
+    }
+    final folded = lay.fold != null;
+    final half = lay.centerScale * CenterPanel.leftPartRatio;
+    return Padding(
+      padding: EdgeInsets.only(
+        left: folded ? lay.handLeft : 0,
+        right: folded ? lay.handRight : 0,
+        bottom: bottom,
+      ),
+      child: _fit(Alignment.center, [
+        top,
+        gap,
+        if (!folded)
+          panel(CenterPanelPart.whole)
+        else
+          // 縦の折り目: パネルを左右に分ける
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(width: half, child: panel(CenterPanelPart.left)),
+              SizedBox(width: lay.foldGap),
+              SizedBox(
+                width: half,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  heightFactor: 1,
+                  child: panel(CenterPanelPart.right),
+                ),
+              ),
+            ],
+          ),
+        gap,
+        mine,
+      ]),
     );
   }
 }

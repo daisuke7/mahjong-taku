@@ -9,6 +9,7 @@ import '../net/protocol.dart';
 import '../session/suspend.dart';
 import '../session/suspend_store.dart';
 import 'game_screen.dart';
+import 'widgets/fold_layout.dart';
 import 'widgets/resume_banner.dart';
 
 class HostLobbyScreen extends StatefulWidget {
@@ -190,233 +191,224 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
       ),
       body: SafeArea(
         child: _error != null
-            ? Center(
-                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            ? FoldSide(
+                child: Center(
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                ),
               )
             : lobby == null
-            ? const Center(child: CircularProgressIndicator())
-            : Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 中断した対局があれば復帰への切り替えを出す
-                          if (!_isResume && _saved != null) _resumeBanner(),
-                          Text(
-                            _isResume
-                                ? 'メンバーの合流を待っています'
-                                // 観戦するホストは対局メンバーに数えない
-                                : 'メンバー(${lobby.players.where((p) => !p.isCpu && !p.gallery).length}/4)',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
+            ? const FoldSide(child: Center(child: CircularProgressIndicator()))
+            : TwoPanes(
+                first: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 中断した対局があれば復帰への切り替えを出す
+                      if (!_isResume && _saved != null) _resumeBanner(),
+                      Text(
+                        _isResume
+                            ? 'メンバーの合流を待っています'
+                            // 観戦するホストは対局メンバーに数えない
+                            : 'メンバー(${lobby.players.where((p) => !p.isCpu && !p.gallery).length}/4)',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Expanded(
+                        child: ListView(
+                          children: [
+                            for (final p in lobby.players) _playerTile(p),
+                          ],
+                        ),
+                      ),
+                      // ギャラリー(観戦)として開始するオプション。
+                      // 復帰時は中断時の形(参加/観戦)を引き継ぐので出さない
+                      if (!_isResume) ...[
+                        CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _asGallery,
+                          onChanged: (v) {
+                            final on = v ?? false;
+                            // ゲスト枠も3⇔4で切り替える(4人目がいる間は解除不可)
+                            final ok = _server?.setGalleryMode(on) ?? false;
+                            if (!ok) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('4人目のゲストがいる間は解除できません'),
+                                ),
+                              );
+                              return;
+                            }
+                            setState(() => _asGallery = on);
+                          },
+                          title: const Text(
+                            '自分は参加せず観戦する(ギャラリー)',
+                            style: TextStyle(fontSize: 13.5),
+                          ),
+                          subtitle: const Text(
+                            'ゲスト枠が4になり、足りない席はCPUが打ちます',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.white54,
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Expanded(
-                            child: ListView(
+                        ),
+                        if (_asGallery)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
                               children: [
-                                for (final p in lobby.players) _playerTile(p),
+                                const Text(
+                                  '観戦する席: ',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                                DropdownButton<int>(
+                                  value: _watchSeat,
+                                  isDense: true,
+                                  items: [
+                                    for (var i = 0; i < 4; i++)
+                                      DropdownMenuItem(
+                                        value: i,
+                                        child: Text(
+                                          _gallerySeatLabels(lobby)[i],
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (v) =>
+                                      setState(() => _watchSeat = v ?? 0),
+                                ),
                               ],
                             ),
                           ),
-                          // ギャラリー(観戦)として開始するオプション。
-                          // 復帰時は中断時の形(参加/観戦)を引き継ぐので出さない
-                          if (!_isResume) ...[
-                            CheckboxListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              value: _asGallery,
-                              onChanged: (v) {
-                                final on = v ?? false;
-                                // ゲスト枠も3⇔4で切り替える(4人目がいる間は解除不可)
-                                final ok = _server?.setGalleryMode(on) ?? false;
-                                if (!ok) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('4人目のゲストがいる間は解除できません'),
-                                    ),
-                                  );
-                                  return;
-                                }
-                                setState(() => _asGallery = on);
-                              },
-                              title: const Text(
-                                '自分は参加せず観戦する(ギャラリー)',
-                                style: TextStyle(fontSize: 13.5),
+                      ],
+                      FilledButton.icon(
+                        onPressed: _starting ? null : _startGame,
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text(
+                          _isResume
+                              ? (lobby.players.any((p) => p.waiting)
+                                    ? '再開する(未合流はCPUが代行)'
+                                    : '再開する')
+                              : _asGallery
+                              ? '観戦で開始する'
+                              : lobby.players.any((p) => p.isCpu)
+                              ? '開始する(足りない席はCPU)'
+                              : '開始する',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                second: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 状態文が長くなっても(小画面でも)あふれないよう上部はスクロール
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _isResume ? '合流方法' : '参加方法',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                              subtitle: const Text(
-                                'ゲスト枠が4になり、足りない席はCPUが打ちます',
+                              const SizedBox(height: 6),
+                              Text(
+                                _isResume
+                                    ? '中断したメンバーは「部屋に入る」の復帰ボタンで'
+                                          '自動的に合流します。\n'
+                                          '全員そろわなくても再開でき、'
+                                          '未合流の席はCPUが代打します(あとから合流も可)。'
+                                    : '相手は「部屋に入る」から選ぶだけ。\n'
+                                          '① 同じWi-Fi(またはテザリング)経由\n'
+                                          '② 近距離接続(Wi-Fi不要・iPhone同士/Android同士)\n'
+                                          '③ BLE接続(Wi-Fi不要・iPhone/Android混合可)',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _server!.nearbyStatus == null
+                                    ? '近距離接続: 待受中'
+                                    : '近距離接続: ${_server!.nearbyStatus}',
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.white54,
+                                  color: _server!.nearbyStatus == null
+                                      ? const Color(0xFF80DEEA)
+                                      : Colors.orangeAccent,
+                                  fontSize: 12,
                                 ),
                               ),
-                            ),
-                            if (_asGallery)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Row(
-                                  children: [
-                                    const Text(
-                                      '観戦する席: ',
-                                      style: TextStyle(fontSize: 13),
-                                    ),
-                                    DropdownButton<int>(
-                                      value: _watchSeat,
-                                      isDense: true,
-                                      items: [
-                                        for (var i = 0; i < 4; i++)
-                                          DropdownMenuItem(
-                                            value: i,
-                                            child: Text(
-                                              _gallerySeatLabels(lobby)[i],
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                      onChanged: (v) =>
-                                          setState(() => _watchSeat = v ?? 0),
-                                    ),
-                                  ],
+                              Text(
+                                _server!.bleStatus == null
+                                    ? 'BLE接続: 待受中(iPhone/Android混合可)'
+                                    : 'BLE接続: ${_server!.bleStatus}',
+                                style: TextStyle(
+                                  color: _server!.bleStatus == null
+                                      ? const Color(0xFF80DEEA)
+                                      : Colors.orangeAccent,
+                                  fontSize: 12,
                                 ),
                               ),
-                          ],
-                          FilledButton.icon(
-                            onPressed: _starting ? null : _startGame,
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(
-                              _isResume
-                                  ? (lobby.players.any((p) => p.waiting)
-                                        ? '再開する(未合流はCPUが代行)'
-                                        : '再開する')
-                                  : _asGallery
-                                  ? '観戦で開始する'
-                                  : lobby.players.any((p) => p.isCpu)
-                                  ? '開始する(足りない席はCPU)'
-                                  : '開始する',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Container(width: 1, color: Colors.white12),
-                  Expanded(
-                    flex: 2,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 状態文が長くなっても(小画面でも)あふれないよう上部はスクロール
-                          Expanded(
-                            child: SingleChildScrollView(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _isResume ? '合流方法' : '参加方法',
+                              const SizedBox(height: 8),
+                              const Text(
+                                '見つからないときは下のIPアドレスを直接入力:',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              for (final addr in _addresses)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  child: SelectableText(
+                                    _server!.port == defaultPort
+                                        ? addr
+                                        : '$addr:${_server!.port}',
                                     style: const TextStyle(
-                                      fontSize: 16,
+                                      fontSize: 18,
                                       fontWeight: FontWeight.bold,
+                                      color: Color(0xFFFFE082),
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _isResume
-                                        ? '中断したメンバーは「部屋に入る」の復帰ボタンで'
-                                              '自動的に合流します。\n'
-                                              '全員そろわなくても再開でき、'
-                                              '未合流の席はCPUが代打します(あとから合流も可)。'
-                                        : '相手は「部屋に入る」から選ぶだけ。\n'
-                                              '① 同じWi-Fi(またはテザリング)経由\n'
-                                              '② 近距離接続(Wi-Fi不要・iPhone同士/Android同士)\n'
-                                              '③ BLE接続(Wi-Fi不要・iPhone/Android混合可)',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    _server!.nearbyStatus == null
-                                        ? '近距離接続: 待受中'
-                                        : '近距離接続: ${_server!.nearbyStatus}',
-                                    style: TextStyle(
-                                      color: _server!.nearbyStatus == null
-                                          ? const Color(0xFF80DEEA)
-                                          : Colors.orangeAccent,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  Text(
-                                    _server!.bleStatus == null
-                                        ? 'BLE接続: 待受中(iPhone/Android混合可)'
-                                        : 'BLE接続: ${_server!.bleStatus}',
-                                    style: TextStyle(
-                                      color: _server!.bleStatus == null
-                                          ? const Color(0xFF80DEEA)
-                                          : Colors.orangeAccent,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    '見つからないときは下のIPアドレスを直接入力:',
-                                    style: TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  for (final addr in _addresses)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 2,
-                                      ),
-                                      child: SelectableText(
-                                        _server!.port == defaultPort
-                                            ? addr
-                                            : '$addr:${_server!.port}',
-                                        style: const TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFFFFE082),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                                ),
+                            ],
                           ),
-                          const Text(
-                            '共通Wi-Fiがない時は誰かのテザリングに全員接続でもOK',
-                            style: TextStyle(
-                              color: Colors.white38,
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'ルール: 半荘戦 / Mリーグ準拠(赤あり・頭ハネ・トビなし)',
-                            style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      const Text(
+                        '共通Wi-Fiがない時は誰かのテザリングに全員接続でもOK',
+                        style: TextStyle(color: Colors.white38, fontSize: 11),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'ルール: 半荘戦 / Mリーグ準拠(赤あり・頭ハネ・トビなし)',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
       ),
     );

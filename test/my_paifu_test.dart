@@ -64,6 +64,9 @@ void main() {
       expect(ankanBlock(tiles('7777z')), '_7z7z_');
       // 赤入りの暗槓はエンジンが赤を2枚目に置く → 表向き2枚に赤が出る
       expect(ankanBlock([tiles('5s')[0], Tile.red5s] + tiles('55s')), '_0s5s_');
+      // 記録エンジンは昇順に並べるので、赤が2枚目に無くても表向きに出す
+      expect(ankanBlock([...tiles('555s'), Tile.red5s]), '_0s5s_');
+      expect(ankanBlock([Tile.red5s, ...tiles('555s')]), '_0s5s_');
     });
 
     test('役名はDBの表記に収まる(2026-09-12リリースで表記癖は解消)', () {

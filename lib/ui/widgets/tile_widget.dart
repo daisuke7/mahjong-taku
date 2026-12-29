@@ -5,14 +5,6 @@ import 'package:flutter/scheduler.dart';
 
 import '../../engine/tile.dart';
 
-/// 暗槓で**表向きに見せる中2枚**を返す(両端は伏せ牌)。
-/// 赤牌が端に来ると隠れてしまうので、赤があれば必ず表向き側に含める。
-List<int> ankanFaceUp(List<int> tiles) {
-  final r = [...tiles]
-    ..sort((a, b) => (Tile.isRed(b) ? 1 : 0) - (Tile.isRed(a) ? 1 : 0));
-  return [r[0], r[1]]; // 赤を先頭へ寄せたうちの2枚
-}
-
 /// ドラ・赤牌の脈動アニメーションの共有位相(0..1を往復)。
 /// 全ての牌が同じ位相で光るよう、アプリ全体で1本のTickerを回す。
 class _DoraPulse {

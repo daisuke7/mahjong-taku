@@ -623,379 +623,373 @@ class _GameScreenState extends State<GameScreen> {
   @override
   Widget build(BuildContext context) {
     final view = _view;
+    // 全面を覆う表示(結果・成績表・切断)が出ているか
+    final covered =
+        view != null &&
+        (view.phase == 'handEnd' ||
+            view.phase == 'gameEnd' ||
+            _showScoreboard ||
+            !_connected);
     return Scaffold(
       body: view == null
           ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              // 右の余白は _region が空ける(手牌の列だけ余白へ伸ばす構成があるため)
-              right: false,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final rightInset = MediaQuery.paddingOf(context).right;
-                  final lay = tableLayoutOf(
-                    Size(
-                      constraints.maxWidth - rightInset,
-                      constraints.maxHeight,
-                    ),
-                    topBand: _topBandHeight,
-                    rightInset: rightInset,
-                    fold: halfOpenFoldInSafeArea(context),
-                  );
-                  // 全面を覆う表示が出ているか。手牌が右の余白へ伸びているときは、
-                  // 余白側の牌も覆う(覆わないとそこだけ見えて押せてしまう)
-                  final covered =
-                      view.phase == 'handEnd' ||
-                      view.phase == 'gameEnd' ||
-                      _showScoreboard ||
-                      !_connected;
-                  return Stack(
-                    children: [
-                      ..._tableChildren(view, lay, rightInset),
-                      if (lay.handUsesRightInset && covered)
-                        Positioned(
-                          top: 0,
-                          right: 0,
-                          bottom: 0,
-                          width: rightInset,
-                          child: AbsorbPointer(
-                            child: ColoredBox(
-                              color: Colors.black.withValues(alpha: 0.65),
-                            ),
-                          ),
-                        ),
-                      _region(rightInset, [
-                        // 退出ボタン
-                        Positioned(
-                          top: 2,
-                          left: 2,
-                          child: IconButton(
-                            icon: const Icon(
-                              Icons.close,
-                              color: Colors.white38,
-                            ),
-                            onPressed: _confirmExit,
-                          ),
-                        ),
-                        // 総合成績表ボタン
-                        Positioned(
-                          top: 2,
-                          right: 2,
-                          child: IconButton(
-                            icon: const Icon(
-                              Icons.leaderboard,
-                              color: Colors.white38,
-                            ),
-                            tooltip: '総合成績表',
-                            onPressed: () =>
-                                setState(() => _showScoreboard = true),
-                          ),
-                        ),
-                        // 中断ボタン(ホストのみ。状況を保存してあとで復帰できる)
-                        if (session.isHost)
+          : ShadeInsets(
+              shade: covered ? overlayShade : null,
+              child: SafeArea(
+                // 右の余白は _region が空ける(手牌の列だけ余白へ伸ばす構成があるため)
+                right: false,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final rightInset = MediaQuery.paddingOf(context).right;
+                    final lay = tableLayoutOf(
+                      Size(
+                        constraints.maxWidth - rightInset,
+                        constraints.maxHeight,
+                      ),
+                      topBand: _topBandHeight,
+                      rightInset: rightInset,
+                      fold: localFoldOf(context, constraints.biggest),
+                    );
+                    return Stack(
+                      children: [
+                        ..._tableChildren(view, lay, rightInset),
+                        _region(rightInset, [
+                          // 退出ボタン
                           Positioned(
                             top: 2,
-                            right: 50,
+                            left: 2,
                             child: IconButton(
                               icon: const Icon(
-                                Icons.pause_circle_outline,
+                                Icons.close,
                                 color: Colors.white38,
                               ),
-                              tooltip: '対局を中断',
-                              onPressed: _confirmSuspend,
+                              onPressed: _confirmExit,
                             ),
                           ),
-                        // 観戦中: ガイドボタンと観戦表示(操作はこれと点数確認のみ)
-                        if (session.isSpectator) ...[
+                          // 総合成績表ボタン
                           Positioned(
                             top: 2,
-                            right: session.isHost ? 98 : 50,
+                            right: 2,
                             child: IconButton(
                               icon: const Icon(
-                                Icons.menu_book,
+                                Icons.leaderboard,
                                 color: Colors.white38,
                               ),
-                              tooltip: '早見表',
-                              onPressed: () => showGuidebook(context),
+                              tooltip: '総合成績表',
+                              onPressed: () =>
+                                  setState(() => _showScoreboard = true),
                             ),
                           ),
-                          Align(
-                            alignment: Alignment.topCenter,
-                            child: Container(
-                              margin: const EdgeInsets.only(top: 6),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black45,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                '観戦中: ${view.players[view.youSeat].name} の視点',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
+                          // 中断ボタン(ホストのみ。状況を保存してあとで復帰できる)
+                          if (session.isHost)
+                            Positioned(
+                              top: 2,
+                              right: 50,
+                              child: IconButton(
+                                icon: const Icon(
+                                  Icons.pause_circle_outline,
+                                  color: Colors.white38,
                                 ),
+                                tooltip: '対局を中断',
+                                onPressed: _confirmSuspend,
                               ),
                             ),
-                          ),
-                        ],
-                        // イベントバナー(リーチ・ポン等)。発生した席の近くに出す。
-                        // 位置は卓の領域(縦長では上部の正方形)に対する相対位置。
-                        if (_banner != null)
-                          Positioned.fromRect(
-                            rect: lay.tableRect,
-                            child: Align(
-                              alignment: _offFold(
-                                _bannerAlignment(_bannerSeat, view.youSeat),
-                                lay,
+                          // 観戦中: ガイドボタンと観戦表示(操作はこれと点数確認のみ)
+                          if (session.isSpectator) ...[
+                            Positioned(
+                              top: 2,
+                              right: session.isHost ? 98 : 50,
+                              child: IconButton(
+                                icon: const Icon(
+                                  Icons.menu_book,
+                                  color: Colors.white38,
+                                ),
+                                tooltip: '早見表',
+                                onPressed: () => showGuidebook(context),
                               ),
+                            ),
+                            Align(
+                              alignment: Alignment.topCenter,
                               child: Container(
+                                margin: const EdgeInsets.only(top: 6),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 8,
+                                  horizontal: 12,
+                                  vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: const Color(0xFFFFC400),
-                                  ),
+                                  color: Colors.black45,
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Text(
-                                  _banner!,
+                                  '観戦中: ${view.players[view.youSeat].name} の視点',
                                   style: const TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFFFFC400),
+                                    color: Colors.white70,
+                                    fontSize: 12,
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        // フリテン表示(自分の当たり牌が出たがロン不可)。自席側に一瞬。
-                        if (_furitenFlash)
-                          Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                bottom:
-                                    lay.handBottom +
-                                    lay.handH +
-                                    lay.stripH +
-                                    20,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFB71C1C),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: const Color(0xFFFF8A80),
-                                  ),
-                                ),
-                                child: const Text(
-                                  'フリテン',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                    letterSpacing: 2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        // 結果オーバーレイ(観戦者は確認ボタンを持たない=押し済み扱い)
-                        if (view.phase == 'handEnd' && view.handResult != null)
-                          HandResultOverlay(
-                            view: view,
-                            acked: _advanceAcked || session.isSpectator,
-                            onAdvance: () {
-                              session.advance();
-                              setState(() => _advanceAcked = true);
-                            },
-                          ),
-                        if (view.phase == 'gameEnd' && view.gameResult != null)
-                          GameResultOverlay(
-                            view: view,
-                            isHost: session.isHost,
-                            onNextGame: session.nextGame,
-                            matchLabel: switch (session) {
-                              ReplaySession(:final matchLabel) => matchLabel,
-                              _ => null,
-                            },
-                            onExit: () =>
-                                Navigator.of(context)
-                                    .popUntil((r) => r.isFirst),
-                          ),
-                        // 顔文字キャスト(各プレイヤーの牌姿の近く・結果画面より前面)
-                        Positioned.fromRect(
-                          rect: lay.tableRect,
-                          child: IgnorePointer(
-                            child: Stack(children: _emoteBubbles(view, lay)),
-                          ),
-                        ),
-                        // 牌譜再生中: 左上に局シーク・ポーズ・一手送り、右に☆(お気に入り局)。
-                        // ポーズ中でも局結果・試合結果のオーバーレイ越しに操作できるよう、
-                        // オーバーレイより前面(Stackの後ろ)に置く。
-                        if (session case final ReplaySession replay
-                            when replay.isGhost) ...[
-                          // ゴーストモード中: 操作ボタンの代わりにチップ表示
-                          Positioned(
-                            top: 8,
-                            left: 50,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black45,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: Colors.white24),
-                              ),
-                              child: Text(
-                                replay.isGhostEveryone
-                                    ? '👻全員ゴーストモード中'
-                                    : '👻ゴーストモード中',
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ),
-                          // ゴーストの局結果: 実際の牌譜の結果との比較と打ち直し
-                          if (view.phase == 'handEnd' &&
-                              replay.ghostCompare != null)
-                            Positioned(
-                              left: 8,
-                              bottom: 8,
-                              child: _ghostComparePanel(replay),
-                            ),
-                        ] else if (session case final ReplaySession replay) ...[
-                          Positioned(
-                            top: 2,
-                            right: 98,
-                            child: IconButton(
-                              icon: Icon(
-                                FavoriteStore.contains(replay.currentKyokuKey)
-                                    ? Icons.star
-                                    : Icons.star_border,
-                                color:
-                                    FavoriteStore.contains(
-                                      replay.currentKyokuKey,
-                                    )
-                                    ? const Color(0xFFFFD54F)
-                                    : Colors.white38,
-                              ),
-                              tooltip: 'お気に入り局',
-                              onPressed: () async {
-                                await FavoriteStore.toggle(
-                                  replay.currentKyokuKey,
-                                );
-                                if (mounted) setState(() {});
-                              },
-                            ),
-                          ),
-                          Positioned(
-                            top: 2,
-                            left: 50,
-                            child: IconButton(
-                              icon: const Icon(
-                                Icons.skip_previous,
-                                color: Colors.white38,
-                              ),
-                              tooltip: '一局戻す',
-                              onPressed: replay.prevKyoku,
-                            ),
-                          ),
-                          Positioned(
-                            top: 2,
-                            left: 98,
-                            child: IconButton(
-                              icon: Icon(
-                                replay.isPaused
-                                    ? Icons.play_arrow
-                                    : Icons.pause,
-                                color: replay.isPaused
-                                    ? const Color(0xFFFFD54F)
-                                    : Colors.white38,
-                              ),
-                              tooltip: replay.isPaused ? '自動再生' : 'ポーズ',
-                              onPressed: () => setState(replay.togglePause),
-                            ),
-                          ),
-                          Positioned(
-                            top: 2,
-                            left: 146,
-                            child: IconButton(
-                              icon: const Icon(
-                                Icons.skip_next,
-                                color: Colors.white38,
-                              ),
-                              tooltip: '一局進む',
-                              onPressed: replay.nextKyoku,
-                            ),
-                          ),
-                          // ポーズ中のみ: 一手戻し/一手進み(横幅が足りないので二段目)と、
-                          // 少し離して👻(ゴーストモード=この手巡から自分で打つ)
-                          if (replay.isPaused) ...[
-                            Positioned(
-                              top: 50,
-                              left: 74,
-                              child: IconButton(
-                                icon: const Icon(
-                                  Icons.chevron_left,
-                                  color: Colors.white38,
-                                ),
-                                tooltip: '一手戻す',
-                                onPressed: replay.stepBack,
-                              ),
-                            ),
-                            Positioned(
-                              top: 50,
-                              left: 122,
-                              child: IconButton(
-                                icon: const Icon(
-                                  Icons.chevron_right,
-                                  color: Colors.white38,
-                                ),
-                                tooltip: '一手進む',
-                                onPressed: replay.stepForward,
-                              ),
-                            ),
-                            Positioned(
-                              top: 50,
-                              left: 210,
-                              child: IconButton(
-                                icon: const Text(
-                                  '👻',
-                                  style: TextStyle(fontSize: 20),
-                                ),
-                                tooltip: 'ゴーストモード(この手巡から自分で打つ)',
-                                onPressed: () => _startGhost(replay),
                               ),
                             ),
                           ],
-                        ],
-                        // 総合成績表(いつでも開ける・最前面)
-                        if (_showScoreboard)
-                          ScoreboardOverlay(
-                            view: view,
-                            onClose: () =>
-                                setState(() => _showScoreboard = false),
+                          // イベントバナー(リーチ・ポン等)。発生した席の近くに出す。
+                          // 位置は卓の領域(縦長では上部の正方形)に対する相対位置。
+                          if (_banner != null)
+                            Positioned.fromRect(
+                              rect: lay.tableRect,
+                              child: Align(
+                                alignment: _offFold(
+                                  _bannerAlignment(_bannerSeat, view.youSeat),
+                                  lay,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black87,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(
+                                      color: const Color(0xFFFFC400),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _banner!,
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFFFFC400),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // フリテン表示(自分の当たり牌が出たがロン不可)。自席側に一瞬。
+                          if (_furitenFlash)
+                            Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  bottom:
+                                      lay.handBottom +
+                                      lay.handH +
+                                      lay.stripH +
+                                      20,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFB71C1C),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: const Color(0xFFFF8A80),
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    'フリテン',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                      letterSpacing: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          // 結果オーバーレイ(観戦者は確認ボタンを持たない=押し済み扱い)
+                          if (view.phase == 'handEnd' &&
+                              view.handResult != null)
+                            HandResultOverlay(
+                              view: view,
+                              acked: _advanceAcked || session.isSpectator,
+                              onAdvance: () {
+                                session.advance();
+                                setState(() => _advanceAcked = true);
+                              },
+                            ),
+                          if (view.phase == 'gameEnd' &&
+                              view.gameResult != null)
+                            GameResultOverlay(
+                              view: view,
+                              isHost: session.isHost,
+                              onNextGame: session.nextGame,
+                              matchLabel: switch (session) {
+                                ReplaySession(:final matchLabel) => matchLabel,
+                                _ => null,
+                              },
+                              onExit: () =>
+                                  Navigator.of(context)
+                                      .popUntil((r) => r.isFirst),
+                            ),
+                          // 顔文字キャスト(各プレイヤーの牌姿の近く・結果画面より前面)
+                          Positioned.fromRect(
+                            rect: lay.tableRect,
+                            child: IgnorePointer(
+                              child: Stack(children: _emoteBubbles(view, lay)),
+                            ),
                           ),
-                        // 切断オーバーレイ(クライアントのみ)
-                        if (!_connected) _disconnectedOverlay(),
-                      ]),
-                    ],
-                  );
-                },
+                          // 牌譜再生中: 左上に局シーク・ポーズ・一手送り、右に☆(お気に入り局)。
+                          // ポーズ中でも局結果・試合結果のオーバーレイ越しに操作できるよう、
+                          // オーバーレイより前面(Stackの後ろ)に置く。
+                          if (session case final ReplaySession replay
+                              when replay.isGhost) ...[
+                            // ゴーストモード中: 操作ボタンの代わりにチップ表示
+                            Positioned(
+                              top: 8,
+                              left: 50,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black45,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: Text(
+                                  replay.isGhostEveryone
+                                      ? '👻全員ゴーストモード中'
+                                      : '👻ゴーストモード中',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // ゴーストの局結果: 実際の牌譜の結果との比較と打ち直し
+                            if (view.phase == 'handEnd' &&
+                                replay.ghostCompare != null)
+                              Positioned(
+                                left: 8,
+                                bottom: 8,
+                                child: _ghostComparePanel(replay),
+                              ),
+                          ] else if (session
+                              case final ReplaySession replay) ...[
+                            Positioned(
+                              top: 2,
+                              right: 98,
+                              child: IconButton(
+                                icon: Icon(
+                                  FavoriteStore.contains(replay.currentKyokuKey)
+                                      ? Icons.star
+                                      : Icons.star_border,
+                                  color:
+                                      FavoriteStore.contains(
+                                        replay.currentKyokuKey,
+                                      )
+                                      ? const Color(0xFFFFD54F)
+                                      : Colors.white38,
+                                ),
+                                tooltip: 'お気に入り局',
+                                onPressed: () async {
+                                  await FavoriteStore.toggle(
+                                    replay.currentKyokuKey,
+                                  );
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                            ),
+                            Positioned(
+                              top: 2,
+                              left: 50,
+                              child: IconButton(
+                                icon: const Icon(
+                                  Icons.skip_previous,
+                                  color: Colors.white38,
+                                ),
+                                tooltip: '一局戻す',
+                                onPressed: replay.prevKyoku,
+                              ),
+                            ),
+                            Positioned(
+                              top: 2,
+                              left: 98,
+                              child: IconButton(
+                                icon: Icon(
+                                  replay.isPaused
+                                      ? Icons.play_arrow
+                                      : Icons.pause,
+                                  color: replay.isPaused
+                                      ? const Color(0xFFFFD54F)
+                                      : Colors.white38,
+                                ),
+                                tooltip: replay.isPaused ? '自動再生' : 'ポーズ',
+                                onPressed: () => setState(replay.togglePause),
+                              ),
+                            ),
+                            Positioned(
+                              top: 2,
+                              left: 146,
+                              child: IconButton(
+                                icon: const Icon(
+                                  Icons.skip_next,
+                                  color: Colors.white38,
+                                ),
+                                tooltip: '一局進む',
+                                onPressed: replay.nextKyoku,
+                              ),
+                            ),
+                            // ポーズ中のみ: 一手戻し/一手進み(横幅が足りないので二段目)と、
+                            // 少し離して👻(ゴーストモード=この手巡から自分で打つ)
+                            if (replay.isPaused) ...[
+                              Positioned(
+                                top: 50,
+                                left: 74,
+                                child: IconButton(
+                                  icon: const Icon(
+                                    Icons.chevron_left,
+                                    color: Colors.white38,
+                                  ),
+                                  tooltip: '一手戻す',
+                                  onPressed: replay.stepBack,
+                                ),
+                              ),
+                              Positioned(
+                                top: 50,
+                                left: 122,
+                                child: IconButton(
+                                  icon: const Icon(
+                                    Icons.chevron_right,
+                                    color: Colors.white38,
+                                  ),
+                                  tooltip: '一手進む',
+                                  onPressed: replay.stepForward,
+                                ),
+                              ),
+                              Positioned(
+                                top: 50,
+                                left: 210,
+                                child: IconButton(
+                                  icon: const Text(
+                                    '👻',
+                                    style: TextStyle(fontSize: 20),
+                                  ),
+                                  tooltip: 'ゴーストモード(この手巡から自分で打つ)',
+                                  onPressed: () => _startGhost(replay),
+                                ),
+                              ),
+                            ],
+                          ],
+                          // 総合成績表(いつでも開ける・最前面)
+                          if (_showScoreboard)
+                            ScoreboardOverlay(
+                              view: view,
+                              onClose: () =>
+                                  setState(() => _showScoreboard = false),
+                            ),
+                          // 切断オーバーレイ(クライアントのみ)
+                          if (!_connected) _disconnectedOverlay(),
+                        ]),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
     );
@@ -1121,7 +1115,33 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ),
       ),
-      ..._centerStack(view, lay),
+      Positioned.fill(
+        child: CenterStack(
+          lay: lay,
+          // 横長では手牌の上の領域に収める
+          bottom: lay.isPortrait ? 0 : lay.handH + 12,
+          across: _seatArea(
+            view,
+            2,
+            riverW,
+            showHidden: true,
+            foldGap: lay.isPortrait ? 0 : lay.foldGap,
+          ),
+          mine: _seatArea(
+            view,
+            0,
+            riverW,
+            showHidden: false,
+            // 縦長では自分の副露を手牌の上の帯に置く
+            omitSelfMelds: lay.isPortrait,
+            foldGap: lay.isPortrait ? 0 : lay.foldGap,
+          ),
+          panel: (part) => GestureDetector(
+            onTap: () => showRankTable(context, view),
+            child: CenterPanel(view: view, scale: lay.centerScale, part: part),
+          ),
+        ),
+      ),
     ];
 
     // リーチ選択中は候補牌の上に待ち表示が出る(_riichiWaitLabel のミニ牌+
@@ -1242,115 +1262,6 @@ class _GameScreenState extends State<GameScreen> {
         ),
       ]),
       hand,
-    ];
-  }
-
-  /// 中央の列: 「対面の河 → 中央パネル → 自分の河」をひとつのセットとして
-  /// 垂直中央寄せする。OverflowBox で高さ制約を外すため、河がどれだけ伸びても
-  /// セットごと広がるだけで、パネルは一切縮まない(左右の河とも重ならない)。
-  /// 半開きの折り目が通るときは、折り目の両側に分ける。
-  List<Widget> _centerStack(GameView view, TableLayout lay) {
-    final riverW = lay.riverW;
-    final fold = lay.fold;
-    final gap = SizedBox(height: riverW * 0.25);
-    final across = RotatedBox(
-      quarterTurns: 2,
-      child: _seatArea(
-        view,
-        2,
-        riverW,
-        showHidden: true,
-        foldGap: lay.isPortrait ? 0 : lay.foldGap,
-      ),
-    );
-    final mine = _seatArea(
-      view,
-      0,
-      riverW,
-      showHidden: false,
-      // 縦長では自分の副露を手牌の上の帯に置く
-      omitSelfMelds: lay.isPortrait,
-      foldGap: lay.isPortrait ? 0 : lay.foldGap,
-    );
-    Widget panel(CenterPanelPart part) => GestureDetector(
-      onTap: () => showRankTable(context, view),
-      child: CenterPanel(view: view, scale: lay.centerScale, part: part),
-    );
-    Widget overflowing(Alignment alignment, List<Widget> children) =>
-        OverflowBox(
-          minHeight: 0,
-          maxHeight: double.infinity,
-          alignment: alignment,
-          child: Column(mainAxisSize: MainAxisSize.min, children: children),
-        );
-
-    if (lay.isPortrait && fold != null) {
-      // 横の折り目: 上に対面の河とパネルの上半分、下にパネルの下半分と自分の河
-      final half = (lay.tableRect.height - lay.foldGap) / 2;
-      return [
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          height: half,
-          child: overflowing(Alignment.bottomCenter, [
-            across,
-            gap,
-            panel(CenterPanelPart.top),
-          ]),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: half,
-          child: overflowing(Alignment.topCenter, [
-            panel(CenterPanelPart.bottom),
-            gap,
-            mine,
-          ]),
-        ),
-      ];
-    }
-
-    return [
-      Positioned(
-        top: 0,
-        left: fold == null ? 0 : lay.handLeft,
-        right: fold == null ? 0 : lay.handRight,
-        // 横長では手牌の上の領域に収める
-        bottom: lay.isPortrait ? 0 : lay.handH + 12,
-        child: overflowing(Alignment.center, [
-          across,
-          gap,
-          if (fold == null)
-            panel(CenterPanelPart.whole)
-          else
-            // 縦の折り目: パネルを左右に分ける
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: panel(CenterPanelPart.left),
-                    ),
-                  ),
-                  SizedBox(width: lay.foldGap),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: panel(CenterPanelPart.right),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          gap,
-          mine,
-        ]),
-      ),
     ];
   }
 
@@ -1676,7 +1587,7 @@ class _GameScreenState extends State<GameScreen> {
   Widget _disconnectedOverlay() {
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withValues(alpha: 0.7),
+        color: overlayShade,
         alignment: Alignment.center,
         child: Column(
           mainAxisSize: MainAxisSize.min,

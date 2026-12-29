@@ -5,6 +5,7 @@ import '../paifu/paifu_update_check.dart';
 import 'home_screen.dart';
 import 'paifu_browser_screen.dart';
 import 'yomi_quiz_screen.dart';
+import 'widgets/fold_layout.dart';
 import 'widgets/menu_button.dart';
 
 /// 牌譜閲覧モードのホーム画面。
@@ -107,165 +108,155 @@ class _PaifuHomeScreenState extends State<PaifuHomeScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            Center(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      '牌譜閲覧モード',
-                      style: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFFFFE082),
-                        letterSpacing: 4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Mリーグ全試合の牌譜を選手視点で再生',
-                      style: TextStyle(color: Colors.white54),
-                    ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      '牌譜データ: konoui/m-league-game-db (MIT)',
-                      style: TextStyle(color: Colors.white38, fontSize: 10),
-                    ),
-                    const SizedBox(height: 20),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFF2E7D32)),
-                      ),
-                      child: Text(
-                        _loadingVersion
-                            ? '牌譜バージョンを確認中…'
-                            : _version == null
-                            ? '牌譜データ未ダウンロード'
-                            : '牌譜バージョン: $_version (最終試合日)',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    // 最新リリースが対応外と分かっているとき(取り込みを拒否した版)
-                    ValueListenableBuilder<String?>(
-                      valueListenable: PaifuUpdateCheck.unsupportedTag,
-                      builder: (_, tag, _) => tag != null && !_downloading
-                          ? const Padding(
-                              padding: EdgeInsets.only(top: 6),
-                              child: Text(
-                                '未対応の更新あり(アプリ側の対応待ち)',
-                                style: TextStyle(
-                                  color: Color(0xFFFFE082),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    // 起動時の1回だけの確認で新しいリリースがあったとき、控えめに知らせる
-                    ValueListenableBuilder<bool>(
-                      valueListenable: PaifuUpdateCheck.updateAvailable,
-                      builder: (_, available, _) =>
-                          available && _version != null && !_downloading
-                          ? const Padding(
-                              padding: EdgeInsets.only(top: 6),
-                              child: Text(
-                                '更新あり',
-                                style: TextStyle(
-                                  color: Color(0xFFFFE082),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    if (_downloading) ...[
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: 280,
-                        child: LinearProgressIndicator(
-                          value: _stage == 'download' && _total > 0
-                              ? _received / _total
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _progressText,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                    // 注意書きは1つだけ出す(ダウンロードの失敗 > 今のDBが読めない)。
-                    // 2つ並べると縦に伸びて崩れる(2026-10-02 ユーザー指摘)
-                    if (_statusMessage != null) ...[
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: 320,
-                        child: Text(
-                          _statusMessage!,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFEF9A9A),
-                            fontSize: 12,
+            FoldMenu(
+              heading: [
+                const Text(
+                  '牌譜閲覧モード',
+                  style: TextStyle(
+                    fontSize: 34,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFFFE082),
+                    letterSpacing: 4,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Mリーグ全試合の牌譜を選手視点で再生',
+                  style: TextStyle(color: Colors.white54),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  '牌譜データ: konoui/m-league-game-db (MIT)',
+                  style: TextStyle(color: Colors.white38, fontSize: 10),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF2E7D32)),
+                  ),
+                  child: Text(
+                    _loadingVersion
+                        ? '牌譜バージョンを確認中…'
+                        : _version == null
+                        ? '牌譜データ未ダウンロード'
+                        : '牌譜バージョン: $_version (最終試合日)',
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ),
+                // 最新リリースが対応外と分かっているとき(取り込みを拒否した版)
+                ValueListenableBuilder<String?>(
+                  valueListenable: PaifuUpdateCheck.unsupportedTag,
+                  builder: (_, tag, _) => tag != null && !_downloading
+                      ? const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text(
+                            '未対応の更新あり(アプリ側の対応待ち)',
+                            style: TextStyle(
+                              color: Color(0xFFFFE082),
+                              fontSize: 12,
+                            ),
                           ),
-                          textAlign: TextAlign.center,
-                        ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                // 起動時の1回だけの確認で新しいリリースがあったとき、控えめに知らせる
+                ValueListenableBuilder<bool>(
+                  valueListenable: PaifuUpdateCheck.updateAvailable,
+                  builder: (_, available, _) =>
+                      available && _version != null && !_downloading
+                      ? const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text(
+                            '更新あり',
+                            style: TextStyle(
+                              color: Color(0xFFFFE082),
+                              fontSize: 12,
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                if (_downloading) ...[
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: 280,
+                    child: LinearProgressIndicator(
+                      value: _stage == 'download' && _total > 0
+                          ? _received / _total
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _progressText,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
+                // 注意書きは1つだけ出す(ダウンロードの失敗 > 今のDBが読めない)。
+                // 2つ並べると縦に伸びて崩れる(2026-10-02 ユーザー指摘)
+                if (_statusMessage != null) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: 320,
+                    child: Text(
+                      _statusMessage!,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFEF9A9A),
+                        fontSize: 12,
                       ),
-                    ],
-                    const SizedBox(height: 20),
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        MenuButton(
-                          icon: Icons.cloud_download,
-                          label: '最新牌譜ダウンロード',
-                          subtitle: 'zip約300MBを取得して更新',
-                          onTap: _downloading ? null : _download,
-                        ),
-                        MenuButton(
-                          icon: Icons.play_circle_outline,
-                          label: '牌譜ビューア',
-                          subtitle: 'シーズン→試合→視点を選ぶ',
-                          onTap: (_downloading || !_dbReadable)
-                              ? null
-                              : () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const PaifuBrowserScreen(),
-                                  ),
-                                ),
-                        ),
-                        MenuButton(
-                          icon: Icons.psychology,
-                          label: '読みクイズ',
-                          subtitle: '流局時のテンパイと待ちを当てる',
-                          onTap: (_downloading || !_dbReadable)
-                              ? null
-                              : () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const YomiQuizScreen(),
-                                  ),
-                                ),
-                        ),
-                      ],
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ],
+              controls: [
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    MenuButton(
+                      icon: Icons.cloud_download,
+                      label: '最新牌譜ダウンロード',
+                      subtitle: 'zip約300MBを取得して更新',
+                      onTap: _downloading ? null : _download,
+                    ),
+                    MenuButton(
+                      icon: Icons.play_circle_outline,
+                      label: '牌譜ビューア',
+                      subtitle: 'シーズン→試合→視点を選ぶ',
+                      onTap: (_downloading || !_dbReadable)
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const PaifuBrowserScreen(),
+                              ),
+                            ),
+                    ),
+                    MenuButton(
+                      icon: Icons.psychology,
+                      label: '読みクイズ',
+                      subtitle: '流局時のテンパイと待ちを当てる',
+                      onTap: (_downloading || !_dbReadable)
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const YomiQuizScreen(),
+                              ),
+                            ),
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
             // 右上: モード切替(対戦モードへ)。
             // スクロール領域にタップを奪われないよう最前面(Stackの最後)に置く

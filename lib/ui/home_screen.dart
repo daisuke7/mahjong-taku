@@ -8,6 +8,7 @@ import '../session/local_session.dart';
 import '../session/suspend.dart';
 import '../session/suspend_store.dart';
 import 'solo_resume.dart';
+import 'widgets/fold_layout.dart';
 import 'widgets/resume_banner.dart';
 import 'game_screen.dart';
 import 'host_lobby_screen.dart';
@@ -182,115 +183,111 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            Center(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+            FoldMenu(
+              heading: [
+                const Text(
+                  '麻雀卓',
+                  style: TextStyle(
+                    fontSize: 42,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFFFE082),
+                    letterSpacing: 8,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(
+                    Features.netPlay
+                        ? 'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)'
+                        : 'ブラウザ版: CPU3人と打つ四人打ちリーチ麻雀(Mリーグルール)',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white54),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  '牌画像: 麻雀豆腐(majandofu.com)',
+                  style: TextStyle(color: Colors.white38, fontSize: 10),
+                ),
+              ],
+              controls: [
+                SizedBox(
+                  width: 300,
+                  child: TextField(
+                    controller: _nameController,
+                    maxLength: 8,
+                    decoration: const InputDecoration(
+                      labelText: 'なまえ',
+                      counterText: '',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                if (!Features.netPlay && _saved != null)
+                  // 縦長・幅の狭い画面では画面幅に合わせる
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: ResumeBanner(
+                      saved: _saved!,
+                      onResume: () => resumeSoloGame(context, _saved!),
+                      onDiscard: () async {
+                        await SuspendStore.clearHost();
+                        if (mounted) setState(() => _saved = null);
+                      },
+                    ),
+                  ),
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
                   children: [
-                    const Text(
-                      '麻雀卓',
-                      style: TextStyle(
-                        fontSize: 42,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFFFFE082),
-                        letterSpacing: 8,
+                    MenuButton(
+                      width: 180,
+                      icon: Icons.smart_toy,
+                      label: 'ひとりで打つ',
+                      subtitle: 'CPU3人と対局',
+                      onTap: _startSolo,
+                    ),
+                    if (Features.netPlay)
+                      MenuButton(
+                        width: 180,
+                        icon: Icons.wifi_tethering,
+                        label: '部屋を作る',
+                        subtitle: 'この端末がホストになる',
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => HostLobbyScreen(
+                                hostName: _playerName,
+                                config: _config,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Text(
-                        Features.netPlay
-                            ? 'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)'
-                            : 'ブラウザ版: CPU3人と打つ四人打ちリーチ麻雀(Mリーグルール)',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white54),
+                    if (Features.netPlay)
+                      MenuButton(
+                        width: 180,
+                        icon: Icons.search,
+                        label: '部屋に入る',
+                        subtitle: '近くの部屋を探す',
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  JoinScreen(playerName: _playerName),
+                            ),
+                          );
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      '牌画像: 麻雀豆腐(majandofu.com)',
-                      style: TextStyle(color: Colors.white38, fontSize: 10),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: 300,
-                      child: TextField(
-                        controller: _nameController,
-                        maxLength: 8,
-                        decoration: const InputDecoration(
-                          labelText: 'なまえ',
-                          counterText: '',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    if (!Features.netPlay && _saved != null)
-                      // 縦長・幅の狭い画面では画面幅に合わせる
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: ResumeBanner(
-                          saved: _saved!,
-                          onResume: () => resumeSoloGame(context, _saved!),
-                          onDiscard: () async {
-                            await SuspendStore.clearHost();
-                            if (mounted) setState(() => _saved = null);
-                          },
-                        ),
-                      ),
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        MenuButton(
-                          width: 180,
-                          icon: Icons.smart_toy,
-                          label: 'ひとりで打つ',
-                          subtitle: 'CPU3人と対局',
-                          onTap: _startSolo,
-                        ),
-                        if (Features.netPlay)
-                          MenuButton(
-                            width: 180,
-                            icon: Icons.wifi_tethering,
-                            label: '部屋を作る',
-                            subtitle: 'この端末がホストになる',
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => HostLobbyScreen(
-                                    hostName: _playerName,
-                                    config: _config,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        if (Features.netPlay)
-                          MenuButton(
-                            width: 180,
-                            icon: Icons.search,
-                            label: '部屋に入る',
-                            subtitle: '近くの部屋を探す',
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      JoinScreen(playerName: _playerName),
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                    ),
                   ],
                 ),
-              ),
+              ],
             ),
             // 右上に牌譜閲覧モード切替+早見表(ガイド)ボタン。
             // スクロール領域にタップを奪われないよう最前面(Stackの最後)に置く

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/meld.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 import 'package:mahjong_taku/engine/models.dart';
+import 'package:mahjong_taku/engine/paifu_record.dart';
 import 'package:mahjong_taku/engine/yaku.dart';
 import 'package:mahjong_taku/ui/widgets/result_overlay.dart';
 import 'package:mahjong_taku/ui/widgets/tile_widget.dart';

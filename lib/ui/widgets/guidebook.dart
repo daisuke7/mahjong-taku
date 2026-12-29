@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../engine/score.dart';
 import '../../engine/tile.dart';
+import 'fold_layout.dart';
 import 'scroll_hint.dart';
 import 'tile_widget.dart';
 
@@ -72,104 +73,131 @@ class _GuidebookModalState extends State<_GuidebookModal> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF12331E),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF2E7D32)),
-            ),
-            child: Column(
-              children: [
-                // ヘッダー(タイトル+閉じる)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.menu_book,
-                        color: Color(0xFFFFD54F),
-                        size: 22,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _pages[_page].title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${_page + 1} / ${_pages.length}',
-                        style: const TextStyle(
-                          color: Colors.white54,
-                          fontSize: 13,
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white70),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
+        child: FoldBuilder(
+          builder: (context, fold, area) {
+            // 半開き: 横長では折り目の右に収める。縦長では全面のまま、本文を
+            // 折り目より上へ送れるようにし、ページめくりを折り目の下へ下げる
+            final scroll = foldScrollInsets(fold, area);
+            final arrowTop = scroll.bottom > 0 ? fold!.bottom : 0.0;
+            return Padding(
+              padding:
+                  const EdgeInsets.all(12) + EdgeInsets.only(left: scroll.left),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF12331E),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFF2E7D32)),
                 ),
-                const Divider(color: Colors.white24, height: 1),
-                // 本文(横スワイプ + 各ページ縦スクロール)
-                Expanded(
-                  child: Row(
-                    children: [
-                      _pageArrow(Icons.chevron_left, _page > 0, () => _go(-1)),
-                      Expanded(
-                        child: PageView.builder(
-                          controller: _controller,
-                          itemCount: _pages.length,
-                          onPageChanged: (i) => setState(() => _page = i),
-                          itemBuilder: (context, i) => Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 12,
-                            ),
-                            child: ScrollHint(
-                              builder: (context, controller) =>
-                                  SingleChildScrollView(
-                                    controller: controller,
-                                    // Align で内容をページ幅いっぱいに広げる。
-                                    // 内容が狭い(Wrapが左に寄る)ページでも、右側の
-                                    // 余白がスクロール領域に含まれるようにする
-                                    // (SingleChildScrollView は子の幅に縮むため、
-                                    //  そのままだと余白部分がドラッグに反応しない)。
-                                    child: Align(
-                                      alignment: Alignment.topLeft,
-                                      child: _pages[i].builder(context),
-                                    ),
-                                  ),
+                child: Column(
+                  children: [
+                    // ヘッダー(タイトル+閉じる)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.menu_book,
+                            color: Color(0xFFFFD54F),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _pages[_page].title,
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
-                        ),
+                          Text(
+                            '${_page + 1} / ${_pages.length}',
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 13,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.close,
+                              color: Colors.white70,
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
                       ),
-                      _pageArrow(
-                        Icons.chevron_right,
-                        _page < _pages.length - 1,
-                        () => _go(1),
+                    ),
+                    const Divider(color: Colors.white24, height: 1),
+                    // 本文(横スワイプ + 各ページ縦スクロール)
+                    Expanded(
+                      child: Row(
+                        children: [
+                          _pageArrow(
+                            Icons.chevron_left,
+                            _page > 0,
+                            () => _go(-1),
+                            arrowTop,
+                          ),
+                          Expanded(
+                            child: PageView.builder(
+                              controller: _controller,
+                              itemCount: _pages.length,
+                              onPageChanged: (i) => setState(() => _page = i),
+                              itemBuilder: (context, i) => Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 12,
+                                ),
+                                child: ScrollHint(
+                                  builder: (context, controller) =>
+                                      SingleChildScrollView(
+                                        controller: controller,
+                                        padding: EdgeInsets.only(
+                                          bottom: scroll.bottom,
+                                        ),
+                                        // Align で内容をページ幅いっぱいに広げる。
+                                        // 内容が狭い(Wrapが左に寄る)ページでも、右側の
+                                        // 余白がスクロール領域に含まれるようにする
+                                        // (SingleChildScrollView は子の幅に縮むため、
+                                        //  そのままだと余白部分がドラッグに反応しない)。
+                                        child: Align(
+                                          alignment: Alignment.topLeft,
+                                          child: _pages[i].builder(context),
+                                        ),
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          _pageArrow(
+                            Icons.chevron_right,
+                            _page < _pages.length - 1,
+                            () => _go(1),
+                            arrowTop,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _pageArrow(IconData icon, bool enabled, VoidCallback onTap) {
-    return SizedBox(
+  Widget _pageArrow(
+    IconData icon,
+    bool enabled,
+    VoidCallback onTap,
+    double top,
+  ) {
+    return Container(
       width: 44,
+      padding: EdgeInsets.only(top: top),
       child: IconButton(
         icon: Icon(
           icon,

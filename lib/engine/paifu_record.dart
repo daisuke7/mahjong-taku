@@ -76,10 +76,17 @@ String chiBlock({required List<int> tiles, required int calledTile}) {
       '${others.map(Tile.dbNotation).join()}';
 }
 
-/// 暗槓のブロック表記(表向きの中2枚だけを '_' で挟む)。
-/// [tiles] はエンジンの面子並び(赤があれば2枚目)をそのまま使う。
+/// 暗槓で**表向きに見せる中2枚**を返す(両端は伏せ牌)。
+/// 赤牌が端に来ると隠れてしまうので、赤があれば必ず表向き側に含める。
+List<int> ankanFaceUp(List<int> tiles) {
+  final r = [...tiles]
+    ..sort((a, b) => (Tile.isRed(b) ? 1 : 0) - (Tile.isRed(a) ? 1 : 0));
+  return [r[0], r[1]]; // 赤を先頭へ寄せたうちの2枚
+}
+
+/// 暗槓のブロック表記(表向きの中2枚だけを '_' で挟む)。[tiles] の並びは問わない。
 String ankanBlock(List<int> tiles) =>
-    '_${Tile.dbNotation(tiles[1])}${Tile.dbNotation(tiles[2])}_';
+    '_${ankanFaceUp(tiles).map(Tile.dbNotation).join()}_';
 
 /// 加槓のブロック表記。元のポンのブロックの鳴き牌の直後に、
 /// 加えた牌を '-' 付きで差し込む。

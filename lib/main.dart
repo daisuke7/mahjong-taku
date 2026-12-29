@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'ui/home_screen.dart';
 import 'ui/widgets/fold.dart';
+import 'ui/widgets/fold_layout.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,7 +32,8 @@ class MahjongApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFF0D3B20),
         fontFamilyFallback: const ['Hiragino Sans', 'Noto Sans JP'],
       ),
-      builder: (context, child) => FoldFeatures(child: child!),
+      builder: (context, child) =>
+          FoldFeatures(child: FoldAppBarTheme(child: child!)),
       home: const HomeScreen(),
     );
   }

@@ -51,14 +51,17 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
 | 鳴き候補(チー形 `allChiForms`/`chiTileOptions`・ポン晒し) | `engine/call_options.dart` |
 | 喰い替え禁止 | `engine/kuikae.dart` |
 | 現物・スジなどの安全度 | `engine/safety.dart` |
-| 牌譜DB表記・鳴きブロック規約(鳴いた牌の位置 `calledTilePosition`、卓の副露表示も使う)・和了 description(`agariDescription`/`limitLabelFromDescription`) | `engine/paifu_record.dart` |
+| 牌譜DB表記・鳴きブロック規約(鳴いた牌の位置 `calledTilePosition`、卓の副露表示も使う・暗槓で表向きに見せる2枚 `ankanFaceUp`)・和了 description(`agariDescription`/`limitLabelFromDescription`) | `engine/paifu_record.dart` |
 | 表示文言(局「東1局/南3局1本場」`kyokuLabel`・風「東家」`seatWindName`・符号付き点差 `formatSignedPoints`・翻符 `hanFuLabel`・和了要約 `winSummary`・流局要約 `tenpaiSummary`・CPU名 `cpuPlayerNames`) | `engine/display_text.dart` |
 | 試合ラベル(「第1試合(A卓)」`matchLabelOf`・卓名 `tableLetterOf`)・複数卓判定(`PaifuDb.hasMultipleTables`/`multiTableDates`) | `paifu/paifu_db.dart`(データ型・純粋関数)/ `paifu/paifu_db_native.dart`(`PaifuDb` の sqlite 実装。Web は `paifu_db_stub.dart`) |
 | 牌の表示名(「赤5萬」「東」`Tile.displayName`)・ドラ種集合 `Tile.doraKinds`・5→赤5 `Tile.redOf`・手牌から1枚抜く(実物優先、無ければ同種)`Tile.takeFrom` | `engine/tile.dart` |
 | 自風(席と親から `seatWindOf`) | `engine/models.dart` |
 | 河の表示規則(鳴かれた牌非表示・宣言牌横向きの移送 `riverDisplayPlan`) | `ui/widgets/table_widgets.dart` |
 | 卓の寸法(縦横の構成 `tableLayoutOf`: 縦横比で横長/縦長を決め、河・手牌・中央パネルの大きさと卓の領域を返す。手牌の下限 `minHandTileWidth`)・縦長かの判定 `isPortraitSize`・折り目の向き `isVerticalFold` | `ui/widgets/table_layout.dart` |
-| 半開きの折り目の取り出し(`halfOpenFoldOf`・`halfOpenFoldInSafeArea`。平らなら null) | `ui/widgets/fold.dart` |
+| 半開きの折り目の取り出し(`halfOpenFoldOf`・領域の座標に直す `localFoldOf`。平らなら null)・片側に収める余白 `foldSideInsets` | `ui/widgets/fold.dart` |
+| 折り目を避ける画面の型(題名と操作 `FoldMenu`・2 列 `TwoPanes`・一覧 `FoldListView`・片側 `FoldSide`)。新しい画面はこのどれかに載せる | `ui/widgets/fold_layout.dart` |
+| 卓の中央の列(対面の河・中央パネル・自分の河。対局と読みクイズで共用)`CenterStack` | `ui/widgets/table_widgets.dart` |
+| 全面表示のときに安全領域の外も暗くする `ShadeInsets` | `ui/widgets/result_overlay.dart` |
 | 牌の色付け(ツモ切り=muted・ドラ強調(`doraKindsFrom` は `Tile.doraKinds` の呼び出しのみ)・グロー優先順位) | `ui/widgets/tile_widget.dart` |
 | 自分牌譜の日時・日付の書式 `ownPaifuStamp`/`ownPaifuDate`(`own_paifu_format.dart`)・一覧と読み込み `listOwnPaifu`/`loadOwnPaifu` | `paifu/own_paifu_files.dart` |
 | 手牌の枚数が合わない局(少牌・多牌)の判定 `hasTileCountFoul` | `paifu/kyoku_state.dart` |

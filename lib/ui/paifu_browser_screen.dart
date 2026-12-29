@@ -14,6 +14,7 @@ import '../paifu/replay_session.dart';
 import '../record/rec_paifu_store.dart';
 import 'game_screen.dart';
 import 'record_screen.dart';
+import 'widgets/fold_layout.dart';
 
 /// 牌譜ビューアの選択フロー:
 /// シーズン → ステージ → 試合日 → 試合 → 視点の選手 → 再生。
@@ -62,10 +63,14 @@ class _PaifuBrowserScreenState extends State<PaifuBrowserScreen> {
     if (db == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('牌譜ビューア')),
-        body: Center(
-          child: Text(
-            _error ?? '読み込み中…',
-            style: const TextStyle(color: Colors.white70),
+        body: SafeArea(
+          child: FoldSide(
+            child: Center(
+              child: Text(
+                _error ?? '読み込み中…',
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ),
           ),
         ),
       );
@@ -1109,20 +1114,16 @@ class _PickScaffold extends StatelessWidget {
       // 横画面ではノッチ側のインセットが大きいので、リストは SafeArea 内に置く
       body: SafeArea(
         child: children.isEmpty
-            ? Center(
-                child: Text(
-                  emptyText,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white54),
+            ? FoldSide(
+                child: Center(
+                  child: Text(
+                    emptyText,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white54),
+                  ),
                 ),
               )
-            : ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 8,
-                ),
-                children: children,
-              ),
+            : FoldListView(children: children),
       ),
     );
   }

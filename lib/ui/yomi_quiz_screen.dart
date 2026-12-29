@@ -10,6 +10,9 @@ import '../paifu/paifu_store.dart';
 import '../paifu/replay_session.dart';
 import '../paifu/yomi_quiz.dart';
 import 'game_screen.dart';
+import 'widgets/fold.dart';
+import 'widgets/fold_layout.dart';
+import 'widgets/result_overlay.dart';
 import 'widgets/table_layout.dart';
 import 'widgets/table_widgets.dart';
 import 'widgets/tile_widget.dart';
@@ -343,188 +346,198 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
     final view = _tableView(p);
     final doraKinds = TileWidget.doraKindsFrom(p.doraIndicators);
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const barH = 60.0;
-            final lay = tableLayoutOf(
-              Size(constraints.maxWidth, constraints.maxHeight),
-              bottomBand: barH,
-              hasHand: false,
-            );
-            final riverW = lay.riverW;
-            final centerScale = lay.centerScale;
+      body: ShadeInsets(
+        shade: _overlayOpen ? _resultShade : null,
+        child: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const barH = 60.0;
+              final lay = tableLayoutOf(
+                Size(constraints.maxWidth, constraints.maxHeight),
+                bottomBand: barH,
+                hasHand: false,
+                fold: localFoldOf(context, constraints.biggest),
+              );
+              final riverW = lay.riverW;
 
-            Widget seatArea(int seat) => SeatArea(
-              player: view.players[seat],
-              seat: seat,
-              riverTileWidth: riverW,
-              showHiddenHand: true,
-              doraKinds: doraKinds,
-              revealHand: _revealed ? p.hands[seat] : null,
-            );
+              Widget seatArea(int seat) => SeatArea(
+                player: view.players[seat],
+                seat: seat,
+                riverTileWidth: riverW,
+                showHiddenHand: true,
+                doraKinds: doraKinds,
+                revealHand: _revealed ? p.hands[seat] : null,
+                // 横長では手前と対面、縦長では左右の席を折り目が横切る
+                foldGap: lay.isPortrait == seat.isOdd ? lay.foldGap : 0,
+              );
 
-            return Stack(
-              children: [
-                // 卓(横長では画面全体、縦長では上部の正方形)
-                Positioned.fromRect(
-                  rect: lay.tableRect,
-                  child: Stack(
-                    children: [
-                      // 左(席3)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: RotatedBox(
-                            quarterTurns: 1,
-                            child: seatArea(3),
+              return Stack(
+                children: [
+                  // 卓(横長では画面全体、縦長では上部の正方形)
+                  Positioned.fromRect(
+                    rect: lay.tableRect,
+                    child: Stack(
+                      children: [
+                        // 左(席3)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: RotatedBox(
+                              quarterTurns: 1,
+                              child: seatArea(3),
+                            ),
                           ),
                         ),
-                      ),
-                      // 右(席1)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: RotatedBox(
-                            quarterTurns: 3,
-                            child: seatArea(1),
+                        // 右(席1)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: RotatedBox(
+                              quarterTurns: 3,
+                              child: seatArea(1),
+                            ),
                           ),
                         ),
-                      ),
-                      // 中央: 対面の河 → パネル → 下家側の河。河や開いた手牌で
-                      // 縦に伸びても、セットごと縮小して解答バーの上に必ず収める
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: lay.isPortrait ? 0 : barH,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              RotatedBox(quarterTurns: 2, child: seatArea(2)),
-                              SizedBox(height: riverW * 0.25),
-                              CenterPanel(view: view, scale: centerScale),
-                              SizedBox(height: riverW * 0.25),
-                              seatArea(0),
-                            ],
+                        // 中央: 対面の河 → パネル → 手前の河。河や開いた手牌で
+                        // 縦に伸びても、セットごと縮小して解答バーの上に必ず収める
+                        Positioned.fill(
+                          child: CenterStack(
+                            lay: lay,
+                            shrink: true,
+                            bottom: lay.isPortrait ? 0 : barH,
+                            across: seatArea(2),
+                            mine: seatArea(0),
+                            panel: (part) => CenterPanel(
+                              view: view,
+                              scale: lay.centerScale,
+                              part: part,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                // 解答バー(狭い画面ではバーごと縮小して横あふれを防ぐ)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: SizedBox(
+                  // 解答バー(狭い画面ではバーごと縮小して横あふれを防ぐ)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
                     height: barH,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          for (var s = 0; s < 4; s++) ...[
-                            _answerChip(view, s),
-                            const SizedBox(width: 6),
-                          ],
-                          const SizedBox(width: 8),
-                          if (!_revealed)
-                            FilledButton(
-                              onPressed: _allAnswered ? _reveal : null,
-                              child: const Text('答え合わせ'),
-                            )
-                          else ...[
-                            FilledButton.tonal(
-                              onPressed: () =>
-                                  setState(() => _overlayOpen = true),
-                              child: const Text('結果'),
-                            ),
-                            const SizedBox(width: 6),
-                            FilledButton(
-                              onPressed: _nextProblem,
-                              child: const Text('次の問題'),
-                            ),
-                          ],
-                        ],
+                    child: _answerBar(view, lay),
+                  ),
+                  // 閉じる
+                  Positioned(
+                    top: 2,
+                    left: 2,
+                    child: IconButton(
+                      icon: const Icon(Icons.close, color: Colors.white38),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                  // 難易度(タップで選び直し)
+                  Positioned(
+                    top: 6,
+                    left: 44,
+                    child: TextButton(
+                      onPressed: () => setState(() {
+                        _level = null;
+                        _problem = null;
+                      }),
+                      child: Text(
+                        '難易度: ${_level!.label}',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                // 閉じる
-                Positioned(
-                  top: 2,
-                  left: 2,
-                  child: IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white38),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
-                // 難易度(タップで選び直し)
-                Positioned(
-                  top: 6,
-                  left: 44,
-                  child: TextButton(
-                    onPressed: () => setState(() {
-                      _level = null;
-                      _problem = null;
-                    }),
-                    child: Text(
-                      '難易度: ${_level!.label}',
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 11,
-                      ),
+                  // 右上: 出典(当時の映像を見に行けるように常時表示)
+                  // → 次のツモ番(巻き戻し出題のみ) → 通算成績
+                  Positioned(
+                    top: 8,
+                    right: 10,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (p.sourceLabel.isNotEmpty)
+                          Text(
+                            p.sourceLabel,
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                        if (p.nextDrawSeat >= 0)
+                          Text(
+                            '次のツモ: ${windNames[view.seatWind(p.nextDrawSeat)]}'
+                            ' ${p.names[p.nextDrawSeat]}',
+                            style: const TextStyle(
+                              color: Color(0xFFFFC400),
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        if (_seatTotal > 0)
+                          Text(
+                            '状態 $_stateCorrect/$_seatTotal・待ちピタリ $_waitExact',
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-                // 右上: 出典(当時の映像を見に行けるように常時表示)
-                // → 次のツモ番(巻き戻し出題のみ) → 通算成績
-                Positioned(
-                  top: 8,
-                  right: 10,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      if (p.sourceLabel.isNotEmpty)
-                        Text(
-                          p.sourceLabel,
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 11,
-                          ),
-                        ),
-                      if (p.nextDrawSeat >= 0)
-                        Text(
-                          '次のツモ: ${windNames[view.seatWind(p.nextDrawSeat)]}'
-                          ' ${p.names[p.nextDrawSeat]}',
-                          style: const TextStyle(
-                            color: Color(0xFFFFC400),
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      if (_seatTotal > 0)
-                        Text(
-                          '状態 $_stateCorrect/$_seatTotal・待ちピタリ $_waitExact',
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (_overlayOpen) _resultOverlay(p, view),
-              ],
-            );
-          },
+                  if (_overlayOpen) _resultOverlay(p, view),
+                ],
+              );
+            },
+          ),
         ),
       ),
+    );
+  }
+
+  /// 4 席の解答チップと、答え合わせなどのボタン。縦の折り目があれば両側に分ける。
+  Widget _answerBar(GameView view, TableLayout lay) {
+    final chips = [for (var s = 0; s < 4; s++) _answerChip(view, s)];
+    final buttons = [
+      if (!_revealed)
+        FilledButton(
+          onPressed: _allAnswered ? _reveal : null,
+          child: const Text('答え合わせ'),
+        )
+      else ...[
+        FilledButton.tonal(
+          onPressed: () => setState(() => _overlayOpen = true),
+          child: const Text('結果'),
+        ),
+        const SizedBox(width: 6),
+        FilledButton(onPressed: _nextProblem, child: const Text('次の問題')),
+      ],
+    ];
+    Widget bar(List<Widget> chips, List<Widget> buttons) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final c in chips) ...[c, const SizedBox(width: 6)],
+          const SizedBox(width: 8),
+          ...buttons,
+        ],
+      ),
+    );
+    final fold = lay.fold;
+    if (fold == null || lay.isPortrait) return bar(chips, buttons);
+    return Row(
+      children: [
+        SizedBox(width: fold.left, child: bar(chips.sublist(0, 2), const [])),
+        SizedBox(width: fold.width),
+        Expanded(child: bar(chips.sublist(2), buttons)),
+      ],
     );
   }
 
@@ -533,51 +546,53 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('読みクイズ 難易度を選ぶ')),
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            child: Wrap(
-              spacing: 14,
-              runSpacing: 10,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final level in YomiQuizLevel.values)
-                  SizedBox(
-                    width: 200,
-                    height: 92,
-                    child: FilledButton.tonal(
-                      onPressed: () => _pickLevel(level),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF1B4D2B),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: const BorderSide(color: Color(0xFF2E7D32)),
+        child: FoldSide(
+          child: Center(
+            child: SingleChildScrollView(
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final level in YomiQuizLevel.values)
+                    SizedBox(
+                      width: 200,
+                      height: 92,
+                      child: FilledButton.tonal(
+                        onPressed: () => _pickLevel(level),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF1B4D2B),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: const BorderSide(color: Color(0xFF2E7D32)),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              level.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              level.description,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            level.label,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            level.description,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 10.5,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -658,12 +673,14 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
     );
   }
 
+  static final _resultShade = Colors.black.withValues(alpha: 0.88);
+
   /// 答え合わせの結果パネル(全員の手牌を開いて正解と解答を並べる)
   Widget _resultOverlay(YomiQuizProblem p, GameView view) {
     return Positioned.fill(
       child: Container(
-        color: Colors.black.withValues(alpha: 0.88),
-        child: SafeArea(
+        color: _resultShade,
+        child: FoldSide(
           child: Center(
             // 縦にあふれる場合はパネルごと縮小して1画面に収める
             child: Padding(

@@ -4,10 +4,10 @@ import '../../engine/meld.dart';
 import '../../engine/display_text.dart';
 import '../../engine/yaku.dart';
 import '../../engine/models.dart';
+import '../../engine/paifu_record.dart';
 import '../../engine/tile.dart';
 import 'guidebook.dart';
 import 'fold.dart';
-import 'table_layout.dart';
 import 'scroll_hint.dart';
 import 'tile_widget.dart';
 
@@ -781,19 +781,11 @@ class _OverlayShell extends StatelessWidget {
     );
     return Positioned.fill(
       child: ColoredBox(
-        color: Colors.black.withValues(alpha: 0.65),
+        color: overlayShade,
         // 半開きのときは、折り目の右(横長)か下(縦長)の片側に収める
         child: LayoutBuilder(
           builder: (context, area) => Padding(
-            padding: switch (halfOpenFoldInSafeArea(context)) {
-              null => EdgeInsets.zero,
-              final f when isVerticalFold(f) => EdgeInsets.only(
-                left: f.right.clamp(0, area.maxWidth),
-              ),
-              final f => EdgeInsets.only(
-                top: f.bottom.clamp(0, area.maxHeight),
-              ),
-            },
+            padding: foldSideInsets(localFoldOf(context, area.biggest)),
             child: LayoutBuilder(
               builder: (context, c) {
                 if (c.maxWidth >= minLayoutWidth) return panel;
@@ -811,6 +803,57 @@ class _OverlayShell extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 対局画面を覆う表示(結果・成績表・切断)の暗さ。[ShadeInsets] と揃える。
+final overlayShade = Colors.black.withValues(alpha: 0.65);
+
+/// `SafeArea` の中で全面を覆う表示(結果など)を出すときに、外側の余白も同じ [shade] で
+/// 覆う。`SafeArea` の外に置く。null なら何も覆わない。
+/// 右の余白へ伸ばした手牌(iPhone Duo の外側画面)も、覆っている間は押せなくする。
+class ShadeInsets extends StatelessWidget {
+  final Color? shade;
+  final Widget child;
+
+  const ShadeInsets({super.key, required this.shade, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = MediaQuery.paddingOf(context);
+    final color = shade;
+    final cover = color == null
+        ? const SizedBox.shrink()
+        : AbsorbPointer(child: ColoredBox(color: color));
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        if (color != null) ...[
+          Positioned(left: 0, top: 0, right: 0, height: p.top, child: cover),
+          Positioned(
+            left: 0,
+            bottom: 0,
+            right: 0,
+            height: p.bottom,
+            child: cover,
+          ),
+          Positioned(
+            left: 0,
+            top: p.top,
+            bottom: p.bottom,
+            width: p.left,
+            child: cover,
+          ),
+          Positioned(
+            right: 0,
+            top: p.top,
+            bottom: p.bottom,
+            width: p.right,
+            child: cover,
+          ),
+        ],
+      ],
     );
   }
 }
