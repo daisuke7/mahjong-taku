@@ -119,6 +119,16 @@ void main() {
     );
   });
 
+  test('少牌の局は出題しない(巻き戻し出題も)', () {
+    // 席2の唯一のツモを消す = ツモの取り忘れ。以後の手牌は12枚
+    for (final cutoff in [0, 1]) {
+      final events = noRiichiRyukyokuEvents();
+      expect(buildQuizProblem(events, cutoffDiscards: cutoff), isNotNull);
+      events.removeWhere((e) => e.type == 'draw' && e.actorPlayerId == 102);
+      expect(buildQuizProblem(events, cutoffDiscards: cutoff), isNull);
+    }
+  });
+
   test('和了で終わった局は出題しない', () {
     final e = Ev();
     final p = buildQuizProblem([

@@ -10,6 +10,7 @@ import 'dart:async';
 import '../engine/models.dart';
 import '../engine/display_text.dart';
 import '../engine/paifu_record.dart';
+import '../engine/score.dart';
 import '../engine/tile.dart';
 import '../engine/yaku.dart';
 import '../net/protocol.dart';
@@ -74,7 +75,7 @@ class ReplaySession implements GameSession {
   // --- 試合を通じた状態 ---
   late final List<PaifuPlayer> _players; // 席順(0..3)
   late final Map<int, int> _seatOf; // playerId → 席
-  List<int> _scores = [25000, 25000, 25000, 25000];
+  List<int> _scores = List.filled(4, mleagueStartScore);
   final _stats = GameStats.zero();
   int _eventSerial = 0;
 
@@ -106,7 +107,7 @@ class ReplaySession implements GameSession {
   final List<StreamSubscription<dynamic>> _ghostSubs = [];
   List<PaifuEvent> _kyokuEventList = const [];
   PaifuKyoku? _currentKyokuInfo;
-  List<int> _kyokuStartScores = const [25000, 25000, 25000, 25000];
+  List<int> _kyokuStartScores = List.filled(4, mleagueStartScore);
   int _appliedEvents = 0; // 局イベント列の適用済み数(=ポーズ位置のカットオフ)
   bool _ghostEveryone = false; // 再突入(もう一度ここから)用に控える
   int _ghostCutoff = 0;
@@ -147,7 +148,7 @@ class ReplaySession implements GameSession {
         // 局開始時の点数・スタッツはDBの記録から引き直す
         // (シークしても正しくつながり、二重加算もしない)
         _scores = i == 0
-            ? [25000, 25000, 25000, 25000]
+            ? List.filled(4, mleagueStartScore)
             : _seatScores(_db.kyokuEndScores(kyokus[i - 1].id));
         _loadStats(beforeKyokuId: kyokus[i].id);
         await _playKyoku(kyokus[i]);
@@ -221,9 +222,12 @@ class ReplaySession implements GameSession {
   /// 全員ゴースト(全席を自分で操作)中か
   bool get isGhostEveryone => _ghost?.everyone ?? false;
 
+  /// 再生中の局が少牌・多牌の局か。牌譜の再生はできるが、ゴーストは始められない
+  bool get isTileCountFoulKyoku => hasTileCountFoul(_kyokuEventList);
+
   /// ゴーストモードへ突入する(ポーズ中の対局中のみ)。
   /// この手巡から局が終わるまで、観戦対象の席([everyone] なら全席)を
-  /// 自分で打てる。牌譜が欠損している局などで開始できない場合は false。
+  /// 自分で打てる。牌譜が欠損している局や少牌・多牌の局では開始できず false。
   bool enterGhost({bool everyone = false}) {
     if (_disposed || _ghost != null || !_paused) return false;
     final base = latestView;
@@ -256,7 +260,7 @@ class ReplaySession implements GameSession {
         scriptActionDelayMs: (650 * speed).round(),
       );
     } catch (_) {
-      return false; // 配牌欠損などで再構成できない局
+      return false; // 配牌欠損、少牌・多牌などで再構成できない局
     }
     _ghost = ghost;
     _ghostBaseView = base;

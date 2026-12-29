@@ -2,6 +2,7 @@
 library;
 
 import 'meld.dart';
+import 'score.dart';
 import 'yaku.dart';
 
 /// 対局設定
@@ -12,13 +13,13 @@ class GameConfig {
   final int rounds;
   final int startScore;
 
-  const GameConfig({this.rounds = 2, this.startScore = 25000});
+  const GameConfig({this.rounds = 2, this.startScore = mleagueStartScore});
 
   Map<String, dynamic> toJson() => {'rounds': rounds, 'startScore': startScore};
 
   factory GameConfig.fromJson(Map<String, dynamic> json) => GameConfig(
     rounds: json['rounds'] as int? ?? 2,
-    startScore: json['startScore'] as int? ?? 25000,
+    startScore: json['startScore'] as int? ?? mleagueStartScore,
   );
 }
 

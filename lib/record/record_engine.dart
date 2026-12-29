@@ -277,7 +277,7 @@ class RecordEngine {
     this.honba = 0,
     this.carriedSticks = 0,
     List<int>? startScores,
-  }) : scores = startScores ?? List.filled(4, 25000) {
+  }) : scores = startScores ?? List.filled(4, mleagueStartScore) {
     _reset();
   }
 
@@ -781,12 +781,12 @@ class RecordEngine {
     final List<int> expose;
     if (e.type == 'pon') {
       final exposeRed = e.red && !Tile.isRed(called) && _isFive(kind);
-      expose = [exposeRed ? _redOf(kind) : kind, kind];
+      expose = [exposeRed ? Tile.redOf(kind) : kind, kind];
     } else {
       // 大明槓: 残り3枚すべて(5なら赤も必ず含む)
       _requireKanAllowed();
       expose = [kind, kind, kind];
-      if (_isFive(kind) && !Tile.isRed(called)) expose[0] = _redOf(kind);
+      if (_isFive(kind) && !Tile.isRed(called)) expose[0] = Tile.redOf(kind);
     }
     for (final t in expose) {
       _removeFromHand(s, t);
@@ -874,7 +874,7 @@ class RecordEngine {
     drawnUnknown = false;
     final withRed = _isFive(kind) && !tiles.any(Tile.isRed);
     for (var i = 0; i < need; i++) {
-      final t = withRed && i == 0 ? _redOf(kind) : kind;
+      final t = withRed && i == 0 ? Tile.redOf(kind) : kind;
       _removeFromHand(s, t);
       tiles.add(t);
     }
@@ -907,7 +907,7 @@ class RecordEngine {
     // 加える1枚: 赤は各色1枚なので、5はポンに赤が無ければ残りは必ず赤
     // (入力牌の赤/通常には従わない — 従うと「赤なし5が4枚」があり得てしまう)
     final added = _isFive(kind) && !pon.tiles.any(Tile.isRed)
-        ? _redOf(kind)
+        ? Tile.redOf(kind)
         : kind;
     if (!drawnUnknown && Tile.normalize(drawnTile!) == kind) {
       // ツモ牌を充てる(手は減らない)
@@ -1162,15 +1162,8 @@ class RecordEngine {
       s.unknown--;
       return;
     }
-    if (s.known.remove(tile)) return;
     // 赤/通常の取り違えは同種でゆるく受ける
-    final i = s.known.indexWhere(
-      (t) => Tile.normalize(t) == Tile.normalize(tile),
-    );
-    if (i >= 0) {
-      s.known.removeAt(i);
-      return;
-    }
+    if (Tile.takeFrom(s.known, tile) != null) return;
     if (s.unknown <= 0) throw StateError('手に無い牌は切れない');
     s.unknown--;
     s.resolved.add(tile);
@@ -1190,12 +1183,7 @@ class RecordEngine {
   void _resolveInto(RecSeat s, List<int> tiles) {
     final pool = List.of(s.known);
     for (final t in tiles) {
-      if (pool.remove(t)) continue;
-      final i = pool.indexWhere((k) => Tile.normalize(k) == Tile.normalize(t));
-      if (i >= 0) {
-        pool.removeAt(i);
-        continue;
-      }
+      if (Tile.takeFrom(pool, t) != null) continue;
       if (s.unknown <= 0) continue; // 入力過多はゆるく無視
       s.unknown--;
       s.known.add(t);
@@ -1214,13 +1202,6 @@ class RecordEngine {
       throw StateError('山が無いのでカンできない');
     }
   }
-
-  int _redOf(int kind) => switch (Tile.normalize(kind)) {
-    4 => Tile.red5m,
-    13 => Tile.red5p,
-    22 => Tile.red5s,
-    _ => kind,
-  };
 
   // ---------------- 内部: 鳴き・ロンの対象 ----------------
 

@@ -53,6 +53,11 @@ void main() {
       '自風の式は seatWindOf だけ',
     ),
     (
+      RegExp(r'\b\w+ / 24\b|/ 16\.2\b|w \* 0\.3[46]\b'),
+      {'lib/ui/widgets/table_layout.dart'},
+      '卓の寸法(河の牌幅・手牌の牌幅・中央パネル幅)は tableLayoutOf だけ',
+    ),
+    (
       RegExp(r"'東', '南', '西', '北'"),
       {'lib/engine/tile.dart'},
       '風の名前の表は windNames / Tile.displayName だけ',
@@ -71,6 +76,51 @@ void main() {
       RegExp(r'3 => 0,'),
       {'lib/engine/paifu_record.dart'},
       '鳴いた牌の位置(上家=先頭/対面=2番目/下家=末尾)は calledTilePosition だけ',
+    ),
+    (
+      RegExp(r'6 - pairs'),
+      {'lib/engine/hand.dart'},
+      '七対子のシャンテン数は chiitoiShanten だけ',
+    ),
+    (
+      RegExp(r'13 - kinds'),
+      {'lib/engine/hand.dart'},
+      '国士無双のシャンテン数は kokushiShanten だけ',
+    ),
+    (
+      RegExp(r'\b(4 => (Tile\.)?red5m|13 => (Tile\.)?red5p)'),
+      {'lib/engine/tile.dart'},
+      '5 → 赤5 の対応は Tile.redOf だけ',
+    ),
+    (
+      RegExp(r'indexWhere\(\s*\(\w+\) => (Tile\.)?normalize\('),
+      {'lib/engine/tile.dart'},
+      '実物優先・同種で代用する1枚抜きは Tile.takeFrom だけ',
+    ),
+    (
+      RegExp(r'ceil100\(base \* '),
+      {'lib/engine/score.dart'},
+      '基本点からの支払い額は paymentFromBase だけ',
+    ),
+    (
+      RegExp(r'\b25000\b'),
+      {'lib/engine/score.dart'},
+      '開始時の持ち点は mleagueStartScore だけ',
+    ),
+    (
+      RegExp(r'p2\(\w+\.month\)'),
+      {'lib/paifu/own_paifu_format.dart'},
+      '自分牌譜の日時・日付の書式は ownPaifuStamp / ownPaifuDate だけ',
+    ),
+    (
+      RegExp(r"kyokus\.last as Map\)\['end_scores'\]"),
+      {'lib/paifu/own_paifu_files.dart'},
+      '自分牌譜の一覧の要約は listOwnPaifu だけ',
+    ),
+    (
+      RegExp(r'[hH]eight > \w+\.(maxW|w)idth'),
+      {'lib/ui/widgets/table_layout.dart'},
+      '縦長かどうかの判定は isPortraitSize だけ',
     ),
   ];
 

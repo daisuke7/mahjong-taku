@@ -5,6 +5,7 @@ import '../paifu/paifu_update_check.dart';
 import 'home_screen.dart';
 import 'paifu_browser_screen.dart';
 import 'yomi_quiz_screen.dart';
+import 'widgets/menu_button.dart';
 
 /// 牌譜閲覧モードのホーム画面。
 /// 対戦モード(通常のホーム)とはモード切替ボタンで交互に行き来する。
@@ -228,13 +229,13 @@ class _PaifuHomeScreenState extends State<PaifuHomeScreen> {
                       runSpacing: 10,
                       alignment: WrapAlignment.center,
                       children: [
-                        _menuButton(
+                        MenuButton(
                           icon: Icons.cloud_download,
                           label: '最新牌譜ダウンロード',
-                          subtitle: 'zip約200MBを取得して更新',
+                          subtitle: 'zip約300MBを取得して更新',
                           onTap: _downloading ? null : _download,
                         ),
-                        _menuButton(
+                        MenuButton(
                           icon: Icons.play_circle_outline,
                           label: '牌譜ビューア',
                           subtitle: 'シーズン→試合→視点を選ぶ',
@@ -247,7 +248,7 @@ class _PaifuHomeScreenState extends State<PaifuHomeScreen> {
                                   ),
                                 ),
                         ),
-                        _menuButton(
+                        MenuButton(
                           icon: Icons.psychology,
                           label: '読みクイズ',
                           subtitle: '流局時のテンパイと待ちを当てる',
@@ -283,55 +284,6 @@ class _PaifuHomeScreenState extends State<PaifuHomeScreen> {
                         MaterialPageRoute(builder: (_) => const HomeScreen()),
                       ),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _menuButton({
-    required IconData icon,
-    required String label,
-    required String subtitle,
-    required VoidCallback? onTap,
-  }) {
-    return SizedBox(
-      width: 200,
-      height: 92,
-      child: FilledButton.tonal(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF1B4D2B),
-          disabledBackgroundColor: const Color(0xFF163020),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFF2E7D32)),
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 26,
-              color: onTap == null
-                  ? const Color(0x66FFE082)
-                  : const Color(0xFFFFE082),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                color: onTap == null ? Colors.white38 : Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: const TextStyle(color: Colors.white54, fontSize: 10.5),
             ),
           ],
         ),

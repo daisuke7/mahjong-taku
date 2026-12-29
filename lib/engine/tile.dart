@@ -29,6 +29,22 @@ class Tile {
     _ => t,
   };
 
+  /// 5 の牌種 → 同じ色の赤5。5 以外はそのまま返す
+  static int redOf(int kind) => switch (normalize(kind)) {
+    4 => red5m,
+    13 => red5p,
+    22 => red5s,
+    _ => kind,
+  };
+
+  /// [tiles] から [tile] を1枚抜いて、抜いた実牌を返す。実物一致を優先し、
+  /// 無ければ同種(赤/通常の違い)で代える。どちらも無ければ何もせず null。
+  static int? takeFrom(List<int> tiles, int tile) {
+    if (tiles.remove(tile)) return tile;
+    final i = tiles.indexWhere((t) => normalize(t) == normalize(tile));
+    return i < 0 ? null : tiles.removeAt(i);
+  }
+
   /// 手牌ソート用(赤は同じ5の直後に並ぶ)
   static int sortKey(int t) => normalize(t) * 2 + (isRed(t) ? 1 : 0);
 

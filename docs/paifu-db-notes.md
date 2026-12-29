@@ -259,7 +259,20 @@ expect: 0
 
 - `foul_type` [実]: ノーテンリーチ / 多牌 / 少牌 / 誤チー / 誤ツモ / 誤ポン / 誤ロン。`is_restarted` は
   局をやり直したか(誤ロンで2件)。`penalty_league_points`(旧 penalty_points)。
-  アプリは反則を起こせない設計なので読まない(局の除外にも使っていない)。
+  アプリはこのテーブルを読まない(少牌・多牌の局はイベント列から `hasTileCountFoul` で判定する)。
+- **親の第1ツモ(draw)が無い局は記録漏れではなく少牌** [実](2026-12-23、リリース 20261223-0351)。
+  「親の第一ツモ忘れ」10局(直近は 2026-12-22 第2試合 東2局1本場の伊達朱里紗)と過不足なく一致する。反則者はその局ずっと12枚のままで、次の人のツモが
+  `wall_remaining_count`=69。流局した2局では反則者は `is_tenpai`=0。
+  少牌は全11局で、残る1局は嶺上牌の引き忘れ(2019-03-09 前原雄大)。多牌は1局。
+  伊達朱里紗の局は、1打目の時点の牌姿がビューアと ABEMA の放送映像で一致することをユーザーが目視で確認済み(2026-12-23)。
+- 牌譜ビューアは少牌・多牌の局も記録どおり再生する。ゴーストは始めない(エンジンに反則の状態を
+  持ち込まない。2026-12-23 ユーザー決定)。読みクイズにも出題しない(同日)。
+
+```check
+name: 親の第1ツモが無い局はすべて少牌の記録がある
+sql: SELECT COUNT(*) FROM (SELECT e.kyoku_id, MIN(CASE WHEN e.type='draw' THEN e.event_order END) d, MIN(CASE WHEN e.type='discard' THEN e.event_order END) c FROM event e WHERE e.type IN ('draw','discard') GROUP BY e.kyoku_id) x WHERE x.c < x.d AND NOT EXISTS (SELECT 1 FROM foul_play f WHERE f.kyoku_id = x.kyoku_id AND f.foul_type = '少牌')
+expect: 0
+```
 
 ## 選手・チーム
 
@@ -271,7 +284,7 @@ expect: 0
 
 - 2019-11-07 第2試合 東4局 滝沢和典のツモ和了に「河底撈魚」(本来は海底摸月)[実]。
 - 本場の点が honba_count×300 と合わない和了が1件 [実](未調査)。
-- 山を再構成できない局が1局(配牌欠損)[実](ゴースト・ベンチは飛ばす)。
+- 山を再構成できない局が1局(配牌欠損)[実] → 20261223-0351 では 0 局(全26,131局で再構成できる)。
 - 配布元 README: リーチ宣言の数え方に不具合があり得る、との注記 [文]。
 
 ## 関連

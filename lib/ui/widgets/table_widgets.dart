@@ -227,10 +227,7 @@ class MeldRow extends StatelessWidget {
       dora: _isDora(m.calledTile),
     );
     if (m.type == MeldType.kakan) {
-      final stackIdx = others.indexWhere(
-        (t) => Tile.normalize(t) == Tile.normalize(m.calledTile),
-      );
-      final stacked = others.removeAt(stackIdx);
+      final stacked = Tile.takeFrom(others, m.calledTile)!;
       called = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -386,6 +383,10 @@ class SeatArea extends StatelessWidget {
   /// 見せる。[showHiddenHand] が true の席でのみ使われる。
   final List<int>? revealHand;
 
+  /// 自分の席([showHiddenHand] が false)の副露を河の横に置かない。縦長の卓では
+  /// 自分の副露を手牌の上の帯に置くので、河の横には出さない。
+  final bool omitSelfMelds;
+
   const SeatArea({
     super.key,
     required this.player,
@@ -395,6 +396,7 @@ class SeatArea extends StatelessWidget {
     this.highlightTile,
     this.doraKinds = const {},
     this.revealHand,
+    this.omitSelfMelds = false,
   });
 
   @override
@@ -424,7 +426,7 @@ class SeatArea extends StatelessWidget {
     // バランサーを入れ、副露があっても河の中央位置がずれないようにする。
     // 4副露のときはブロック幅が下家(右)の河ゾーンに達しうるので副露を縮小。
     if (!showHiddenHand) {
-      if (player.melds.isEmpty) return river;
+      if (player.melds.isEmpty || omitSelfMelds) return river;
       final selfMelds = MeldRow(
         melds: player.melds,
         tileWidth: riverTileWidth * (player.melds.length >= 4 ? 0.7 : 0.9),

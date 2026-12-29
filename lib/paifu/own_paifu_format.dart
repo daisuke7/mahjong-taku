@@ -51,3 +51,13 @@ Map<String, dynamic> stampOwnPaifuFormat(Map<String, dynamic> game) => {
   ...game,
   'format': ownPaifuFormatVersion,
 };
+
+String _p2(int v) => v.toString().padLeft(2, '0');
+
+/// 試合IDに使う日時「20260727_213045」
+String ownPaifuStamp(DateTime t) =>
+    '${t.year}${_p2(t.month)}${_p2(t.day)}'
+    '_${_p2(t.hour)}${_p2(t.minute)}${_p2(t.second)}';
+
+/// `date` キーの日付「2026-07-27」
+String ownPaifuDate(DateTime t) => '${t.year}-${_p2(t.month)}-${_p2(t.day)}';

@@ -33,6 +33,23 @@ GameView _view(List<int> scores, {int you = 0}) => GameView(
 );
 
 void main() {
+  for (final size in const [Size(402, 874), Size(375, 667), Size(320, 568)]) {
+    testWidgets('順位表ダイアログ: 縦画面 $size でも例外なし', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RankTableDialog(view: _view([10000, 20000, 30000, 40000])),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('順位表ダイアログ: 見出し・逆転手・自分の行を表示(実寸で例外なし)', (tester) async {
     tester.view.physicalSize = const Size(1334, 750);
     tester.view.devicePixelRatio = 1.0;

@@ -6,6 +6,7 @@
 library;
 
 import 'models.dart';
+import 'display_text.dart';
 import 'score.dart';
 
 /// 逆転に必要な手(ツモ or ロン)
@@ -37,18 +38,15 @@ class NeededHand {
 // 非現実的な最小手が選ばれるため、20〜60符に限定する。
 const _fuList = [20, 25, 30, 40, 50, 60];
 
-/// 限定手(代表翻, 名称, 基本点)
+/// 限定手(満貫・跳満・倍満・三倍満)の代表翻
+const _limitHans = [5, 6, 8, 11];
+
+/// 役満の代表翻。
 ///
 /// Mリーグルールに数え役満は無く、通常役の複合は三倍満が上限。よって
 /// 基本点8000に届く手は「役満役そのものを作る」以外に無い。役満の代表翻は
 /// 翻数由来ではないため便宜上13としているが、翻数として意味は持たない。
-const _limits = <(int, String, int)>[
-  (5, '満貫', 2000),
-  (6, '跳満', 3000),
-  (8, '倍満', 4000),
-  (11, '三倍満', 6000),
-  (13, '役満', 8000),
-];
+const _yakumanHan = 13;
 
 /// self が target(自分より上位)を上回るのに必要な最小の手。
 NeededHand neededHand({
@@ -67,32 +65,31 @@ NeededHand neededHand({
       if (!isValidHanFu(han: han, fu: fu, isTsumo: isTsumo)) continue;
       final b = basePointsOf(han, fu);
       if (b >= 2000) continue; // 満貫以上は限定手で扱う
-      cands.add((han, fu, b, '$han翻$fu符'));
+      cands.add((han, fu, b, hanFuLabel(han, fu)));
     }
   }
-  for (final (han, name, b) in _limits) {
-    cands.add((han, 0, b, name));
+  for (final han in _limitHans) {
+    final b = basePointsOf(han, 30); // 5翻以上は符によらない
+    cands.add((han, 0, b, limitLabelOf(b)));
   }
+  cands.add((_yakumanHan, 0, 8000, '役満'));
 
-  int gainOf(int base) {
-    if (isTsumo) {
-      final ko = ceil100(base);
-      final oya = ceil100(base * 2);
-      final self = selfDealer ? 3 * oya : oya + 2 * ko;
-      return self + 300 * honba + 1000 * sticks;
-    }
-    return ceil100(base * (selfDealer ? 6 : 4)) + 300 * honba + 1000 * sticks;
-  }
+  Payment payOf(int base) => paymentFromBase(
+    base: base,
+    isDealer: selfDealer,
+    isTsumo: isTsumo,
+    honba: honba,
+    riichiSticks: sticks,
+  );
+  int gainOf(int base) => payOf(base).total;
 
   bool overtakes(int base) {
-    final gain = gainOf(base);
-    if (!isTsumo) return selfScore + gain > targetScore;
-    // ツモは対象者も支払う
-    final ko = ceil100(base);
-    final oya = ceil100(base * 2);
-    final targetPay =
-        (selfDealer ? oya : (targetDealer ? oya : ko)) + 100 * honba;
-    return selfScore + gain > targetScore - targetPay;
+    final pay = payOf(base);
+    // ツモは対象者も支払う(ロンは直撃を考えないので 0)
+    final targetPay = !isTsumo
+        ? 0
+        : (targetDealer ? pay.tsumoDealer : pay.tsumoNonDealer);
+    return selfScore + pay.total > targetScore - targetPay;
   }
 
   cands.sort((a, b) => gainOf(a.$3).compareTo(gainOf(b.$3)));

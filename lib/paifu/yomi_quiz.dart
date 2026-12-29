@@ -17,6 +17,7 @@ import 'dart:math';
 import '../engine/hand.dart';
 import '../engine/meld.dart';
 import '../engine/models.dart';
+import '../engine/score.dart';
 import 'kyoku_state.dart';
 import 'paifu_db.dart';
 
@@ -109,6 +110,7 @@ class YomiQuizProblem {
 ///
 /// 出題しない局(null を返す):
 /// - 流局で終わっていない局・配牌が記録されていない局
+/// - 少牌・多牌の局([hasTileCountFoul])
 /// - 流局時点の出題で、DBのテンパイ記録と [calcLiveWaits] の判定が食い違う局
 /// - 形はテンパイだがアガリ牌を自分で使い切っていてノーテン扱いの局
 ///   (「それ以外」とも「イーシャンテン」とも言い切れず、3択の正解が
@@ -146,6 +148,7 @@ YomiQuizProblem? buildYomiQuizProblem({
     }
   }
   if (ryukyokuPlayers == null) return null;
+  if (hasTileCountFoul(events)) return null; // 少牌・多牌の局
   if (cutoffDiscards > 0 && (hasReach || totalDiscards - cutoffDiscards < 4)) {
     return null;
   }
@@ -275,10 +278,12 @@ class YomiQuizDeck {
     if (i < 0) return null;
     final seatOf = {for (var s = 0; s < 4; s++) players[s].id: s};
     final startScores = i == 0
-        ? List.filled(4, 25000)
+        ? List.filled(4, mleagueStartScore)
         : () {
             final byPlayer = db.kyokuEndScores(kyokus[i - 1].id);
-            return [for (final p in players) byPlayer[p.id] ?? 25000];
+            return [
+              for (final p in players) byPlayer[p.id] ?? mleagueStartScore,
+            ];
           }();
     final game = db.gameById(entry.gameId);
     // 出典: 例 '2025-10-01 第1試合(A卓)'(卓名は2卓開催日のみ。表記は matchLabelOf で共通)

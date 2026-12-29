@@ -563,7 +563,11 @@ class ScoreboardOverlay extends StatelessWidget {
           title,
           style: const TextStyle(color: Colors.white, fontSize: 18),
         ),
-        content: StatsTable(names: view.memberNameList, stats: stats),
+        // 幅の狭い画面(縦長など)では表ごと縮小する
+        content: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: StatsTable(names: view.memberNameList, stats: stats),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -753,22 +757,42 @@ class _OverlayShell extends StatelessWidget {
 
   const _OverlayShell({required this.child, this.maxWidth = 560});
 
+  /// 中身(点数表など固定幅の列)が崩れずに並ぶ最小の幅。縦長の画面などで
+  /// これより狭いときは、この幅で並べてから全体を縮小する。
+  static const double minLayoutWidth = 560;
+
   @override
   Widget build(BuildContext context) {
-    return Positioned.fill(
+    final panel = Container(
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(16),
       child: Container(
-        color: Colors.black.withValues(alpha: 0.65),
-        alignment: Alignment.center,
+        constraints: BoxConstraints(maxWidth: maxWidth),
         padding: const EdgeInsets.all(16),
-        child: Container(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF10331C),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF2E7D32)),
-          ),
-          child: child,
+        decoration: BoxDecoration(
+          color: const Color(0xFF10331C),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF2E7D32)),
+        ),
+        child: child,
+      ),
+    );
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.65),
+        child: LayoutBuilder(
+          builder: (context, c) {
+            if (c.maxWidth >= minLayoutWidth) return panel;
+            final scale = c.maxWidth / minLayoutWidth;
+            return FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: minLayoutWidth,
+                height: c.maxHeight / scale,
+                child: panel,
+              ),
+            );
+          },
         ),
       ),
     );

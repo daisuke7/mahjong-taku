@@ -22,6 +22,7 @@ import '../engine/models.dart';
 import '../engine/resume.dart';
 import '../engine/tile.dart';
 import '../session/game_session.dart';
+import 'kyoku_state.dart';
 import 'paifu_db.dart';
 
 /// 牌譜の記録からエンジンの山(136枚)を再構成する。
@@ -91,13 +92,8 @@ List<int> buildGhostWall({
     if (pool.remove(t)) return true;
     // 実DBには赤5を通常の5と表記する揺れがある局が少数あるため、
     // 同種の赤/通常牌で代用する(全体の枚数は保たれる)
-    final n = Tile.normalize(t);
-    return switch (n) {
-      4 => pool.remove(Tile.isRed(t) ? n : Tile.red5m),
-      13 => pool.remove(Tile.isRed(t) ? n : Tile.red5p),
-      22 => pool.remove(Tile.isRed(t) ? n : Tile.red5s),
-      _ => false,
-    };
+    final other = Tile.isRed(t) ? Tile.normalize(t) : Tile.redOf(t);
+    return other != t && pool.remove(other);
   }
 
   for (final t in wall) {
@@ -110,33 +106,6 @@ List<int> buildGhostWall({
     if (wall[i] < 0) wall[i] = pool.removeLast();
   }
   return wall;
-}
-
-/// 実DBの欠損対応: 親の第1ツモが未記録の局は、最初の打牌の牌をそのまま
-/// ツモったとみなしてツモイベントを補う。挿入位置よりあとのカットオフは
-/// 1つずらして返す。
-(List<PaifuEvent>, int) _patchMissingFirstDraw(
-  List<PaifuEvent> events,
-  int cutoff,
-) {
-  for (var i = 0; i < events.length; i++) {
-    final ev = events[i];
-    if (ev.type == 'draw') return (events, cutoff);
-    if (ev.type == 'discard') {
-      final patched = [
-        ...events.sublist(0, i),
-        PaifuEvent(
-          type: 'draw',
-          order: ev.order,
-          actorPlayerId: ev.actorPlayerId,
-          tile: ev.tile,
-        ),
-        ...events.sublist(i),
-      ];
-      return (patched, cutoff > i ? cutoff + 1 : cutoff);
-    }
-  }
-  return (events, cutoff);
 }
 
 /// 牌譜スクリプトの1手(誰かの意思決定に対応するイベント)。
@@ -197,12 +166,7 @@ List<_ScriptEntry> _buildScript(List<PaifuEvent> events, Map<int, int> seatOf) {
         final called = Tile.parse(ev.tile!).single;
         // 鳴いた牌以外 = 手から晒す牌(赤の区別込み)
         final fromHand = parseBlockTiles(ev.block!);
-        if (!fromHand.remove(called)) {
-          final j = fromHand.indexWhere(
-            (t) => Tile.normalize(t) == Tile.normalize(called),
-          );
-          if (j >= 0) fromHand.removeAt(j);
-        }
+        Tile.takeFrom(fromHand, called);
         final act = switch (ev.type) {
           'pon' => ReactAction.pon(fromHand.length == 2 ? fromHand : const []),
           'chi' => ReactAction.chi(fromHand),
@@ -586,16 +550,18 @@ class GhostRun {
     CpuAgent Function(int seat)? cpuFactory,
   }) : _baseNames = names,
        _focusSeat = youSeat {
-    final (evs, cut) = _patchMissingFirstDraw(events, cutoff);
+    if (hasTileCountFoul(events)) {
+      throw StateError('手牌の枚数が合わない局(少牌・多牌)');
+    }
     final wall = buildGhostWall(
-      events: evs,
+      events: events,
       seatOf: seatOf,
       dealer: dealer,
       rng: Random(seed),
     );
     final script = _GhostScript(
-      _buildScript(evs, seatOf),
-      cut,
+      _buildScript(events, seatOf),
+      cutoff,
       baseWallRemaining: baseWallRemaining,
       baseDiscards: baseDiscards,
     );

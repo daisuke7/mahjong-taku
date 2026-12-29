@@ -369,6 +369,61 @@ void main() {
     }
   });
 
+  test('少牌の局(親の第1ツモの取り忘れ): 通しで再生でき、ゴーストだけ開始できない', () async {
+    // フィクスチャから親Aの第1ツモを消し、流局に変えて実DBの少牌局と同じ形にする
+    final foulPath = '${tmp.path}/shohai.sqlite3';
+    buildPaifuFixture(foulPath);
+    final raw = sqlite3.open(foulPath);
+    raw.execute(
+      'DELETE FROM event WHERE id = '
+      "(SELECT id FROM event WHERE type = 'draw' ORDER BY event_order LIMIT 1)",
+    );
+    raw.execute("UPDATE event SET type = 'ryukyoku' WHERE type = 'tsumo'");
+    final rid =
+        raw.select("SELECT id FROM event WHERE type = 'ryukyoku'").single['id']
+            as int;
+    raw.execute("INSERT INTO ryukyoku_event VALUES (?, 'end_kyoku')", [rid]);
+    for (final pid in [101, 102, 103, 104]) {
+      raw.execute('INSERT INTO ryukyoku_player VALUES (?, ?, 0, 0)', [
+        rid,
+        pid,
+      ]);
+    }
+    raw.dispose();
+
+    final session = ReplaySession(
+      db: PaifuDb.open(foulPath),
+      gameId: 1,
+      youSeat: 0,
+      speed: 0,
+    );
+    session.togglePause();
+    final views = <GameView>[];
+    final sub = session.views.listen(views.add);
+    final runF = session.run();
+    await _waitUntil(() => session.latestView?.phase == 'playing');
+    expect(session.isTileCountFoulKyoku, isTrue);
+    expect(session.enterGhost(), isFalse);
+    expect(session.enterGhost(everyone: true), isFalse);
+    expect(session.isGhost, isFalse);
+
+    // 最初の一手が親の打牌。ツモっていないので手牌は12枚・山は70のまま
+    session.stepForward();
+    await _waitUntil(() => session.latestView!.players[0].discards.isNotEmpty);
+    expect(session.latestView!.wallRemaining, 70);
+
+    // ゴーストを断られた後も、そのまま最後(試合結果)まで再生できる
+    session.togglePause();
+    await _waitPhase(session, 'gameEnd');
+    final end = views.firstWhere((v) => v.phase == 'handEnd');
+    expect(end.handResult!.scores, [37000, 20000, 21000, 22000]);
+    expect(session.latestView!.gameResult, isNotNull);
+
+    await sub.cancel();
+    await session.dispose();
+    await runF.timeout(const Duration(seconds: 5));
+  });
+
   test('ゴーストモード: 牌譜どおり打てば他家も記録どおり進み、終了で牌譜に戻る', () async {
     final session = ReplaySession(
       db: PaifuDb.open(dbPath),

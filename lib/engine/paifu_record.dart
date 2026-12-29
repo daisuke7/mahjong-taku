@@ -104,12 +104,7 @@ String shominkanBlock({
 
 List<int> _withoutCalled(List<int> tiles, int calledTile) {
   final others = [...tiles];
-  if (!others.remove(calledTile)) {
-    final i = others.indexWhere(
-      (t) => Tile.normalize(t) == Tile.normalize(calledTile),
-    );
-    if (i >= 0) others.removeAt(i);
-  }
+  Tile.takeFrom(others, calledTile);
   return others..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
 }
 

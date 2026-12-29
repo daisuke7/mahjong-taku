@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import '../paifu/paifu_store.dart';
 import '../paifu/replay_session.dart';
 import '../paifu/yomi_quiz.dart';
 import 'game_screen.dart';
+import 'widgets/table_layout.dart';
 import 'widgets/table_widgets.dart';
 import 'widgets/tile_widget.dart';
 
@@ -346,11 +346,14 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final w = constraints.maxWidth;
-            final h = constraints.maxHeight;
-            final riverW = h / 24;
-            final centerScale = min(w * 0.34, h * 0.54);
             const barH = 60.0;
+            final lay = tableLayoutOf(
+              Size(constraints.maxWidth, constraints.maxHeight),
+              bottomBand: barH,
+              hasHand: false,
+            );
+            final riverW = lay.riverW;
+            final centerScale = lay.centerScale;
 
             Widget seatArea(int seat) => SeatArea(
               player: view.players[seat],
@@ -363,41 +366,55 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
 
             return Stack(
               children: [
-                // 左(席3)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: RotatedBox(quarterTurns: 1, child: seatArea(3)),
-                  ),
-                ),
-                // 右(席1)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: RotatedBox(quarterTurns: 3, child: seatArea(1)),
-                  ),
-                ),
-                // 中央: 対面の河 → パネル → 下家側の河。河や開いた手牌で
-                // 縦に伸びても、セットごと縮小して解答バーの上に必ず収める
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: barH,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RotatedBox(quarterTurns: 2, child: seatArea(2)),
-                        SizedBox(height: riverW * 0.25),
-                        CenterPanel(view: view, scale: centerScale),
-                        SizedBox(height: riverW * 0.25),
-                        seatArea(0),
-                      ],
-                    ),
+                // 卓(横長では画面全体、縦長では上部の正方形)
+                Positioned.fromRect(
+                  rect: lay.tableRect,
+                  child: Stack(
+                    children: [
+                      // 左(席3)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: RotatedBox(
+                            quarterTurns: 1,
+                            child: seatArea(3),
+                          ),
+                        ),
+                      ),
+                      // 右(席1)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: RotatedBox(
+                            quarterTurns: 3,
+                            child: seatArea(1),
+                          ),
+                        ),
+                      ),
+                      // 中央: 対面の河 → パネル → 下家側の河。河や開いた手牌で
+                      // 縦に伸びても、セットごと縮小して解答バーの上に必ず収める
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: lay.isPortrait ? 0 : barH,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              RotatedBox(quarterTurns: 2, child: seatArea(2)),
+                              SizedBox(height: riverW * 0.25),
+                              CenterPanel(view: view, scale: centerScale),
+                              SizedBox(height: riverW * 0.25),
+                              seatArea(0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 // 解答バー(狭い画面ではバーごと縮小して横あふれを防ぐ)

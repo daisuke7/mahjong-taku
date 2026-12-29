@@ -11,6 +11,39 @@ import '../engine/models.dart';
 import '../engine/tile.dart';
 import 'paifu_db.dart';
 
+/// 手牌の枚数が合わない局(少牌・多牌)か。
+///
+/// 副露を1面子3枚と数えて「ツモる前は13枚・切る前は14枚」を全席で確かめる。
+/// 実DBで親の第1ツモが無い局は記録漏れではなく少牌(ツモの取り忘れ)で、
+/// 反則者はその局ずっと1枚少ないまま打っている(docs/paifu-db-notes.md)。
+/// エンジンは反則の状態を持たないので、この局ではゴーストを始めず、読みクイズにも
+/// 出題しない(手牌の枚数が合わない席の正解を3択で問えないため)。
+/// 牌譜の再生(ReplaySession)は記録どおりに動かすだけなので影響しない。
+/// 配牌の欠損は少牌・多牌ではないので false(ゴーストの山の再構成 buildGhostWall が検出する)。
+bool hasTileCountFoul(List<PaifuEvent> events) {
+  final counts = <int, int>{};
+  for (final ev in events) {
+    final id = ev.actorPlayerId;
+    if (id == null) continue;
+    if (ev.type == 'haipai') {
+      counts[id] = Tile.parse(ev.hand!).length;
+      if (counts[id] != 13) return false;
+      continue;
+    }
+    final n = counts[id];
+    if (n == null) continue;
+    switch (ev.type) {
+      case 'draw' || 'pon' || 'chi':
+        if (n != 13) return true;
+        counts[id] = 14;
+      case 'discard' || 'ankan' || 'shominkan':
+        if (n != 14) return true;
+        counts[id] = 13;
+    }
+  }
+  return false;
+}
+
 class KyokuTileState {
   /// playerId → 席(0..3)
   final Map<int, int> seatOf;
@@ -78,7 +111,7 @@ class KyokuTileState {
     if (ev.tsumogiri && drawn[seat] != null) {
       drawn[seat] = null;
     } else {
-      _removeTile(hands[seat], t);
+      Tile.takeFrom(hands[seat], t);
       _mergeDrawn(seat);
     }
     rivers[seat].add(
@@ -99,9 +132,9 @@ class KyokuTileState {
       ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
     // 鳴いた牌以外は自分の手から出す
     final fromHand = [...tiles];
-    _removeTileExactFirst(fromHand, called);
+    Tile.takeFrom(fromHand, called);
     for (final t in fromHand) {
-      _removeTile(hands[seat], t);
+      Tile.takeFrom(hands[seat], t);
     }
     // 鳴かれた牌を相手の河から取り除いた表示にする
     if (rivers[target].isNotEmpty) {
@@ -131,10 +164,10 @@ class KyokuTileState {
     final added = [...tiles];
     if (i >= 0) {
       for (final t in melds[seat][i].tiles) {
-        _removeTileExactFirst(added, t);
+        Tile.takeFrom(added, t);
       }
     }
-    _removeTile(hands[seat], added.isNotEmpty ? added.first : kind);
+    Tile.takeFrom(hands[seat], added.isNotEmpty ? added.first : kind);
     melds[seat] = [...melds[seat]];
     if (i >= 0) {
       final old = melds[seat][i];
@@ -175,18 +208,5 @@ class KyokuTileState {
     hands[seat]
       ..add(d)
       ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
-  }
-
-  /// 実物一致 → 同種(赤違い)の順で1枚取り除く
-  void _removeTile(List<int> hand, int t) {
-    if (hand.remove(t)) return;
-    final i = hand.indexWhere((h) => Tile.normalize(h) == Tile.normalize(t));
-    if (i >= 0) hand.removeAt(i);
-  }
-
-  void _removeTileExactFirst(List<int> tiles, int t) {
-    if (tiles.remove(t)) return;
-    final i = tiles.indexWhere((h) => Tile.normalize(h) == Tile.normalize(t));
-    if (i >= 0) tiles.removeAt(i);
   }
 }

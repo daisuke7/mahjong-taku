@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -22,6 +21,7 @@ import 'widgets/advice_dialog.dart';
 import 'widgets/guidebook.dart';
 import 'widgets/rank_table.dart';
 import 'widgets/result_overlay.dart';
+import 'widgets/table_layout.dart';
 import 'widgets/table_widgets.dart';
 import 'widgets/tile_widget.dart';
 
@@ -498,6 +498,12 @@ class _GameScreenState extends State<GameScreen> {
   /// 全員ゴーストは手番・反応が来た席へ視点が切り替わり、全席を自分で打てる
   /// (「もしここでこれを切ったら」の検証用)。
   Future<void> _startGhost(ReplaySession replay) async {
+    if (replay.isTileCountFoulKyoku) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('少牌・多牌があった局のため、ゴーストモードは開始できません')),
+      );
+      return;
+    }
     final everyone = await showDialog<bool>(
       context: context,
       builder: (ctx) => SimpleDialog(
@@ -623,104 +629,13 @@ class _GameScreenState extends State<GameScreen> {
           : SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  final h = constraints.maxHeight;
-                  final handW = min(w / 16.2, h / 6.2);
-                  // 河牌はやや小さめにして、3段でも「対面河+パネル+自分河」の
-                  // セット全体が縦に収まるようにする(手牌・壁とも重ならない)。
-                  final riverW = h / 24;
-                  // 中央パネルの基準幅(卓型レイアウト)。河が伸びても縮ませない
-                  // ので、常に読みやすい大きめの固定サイズにする。
-                  final centerScale = min(w * 0.36, h * 0.58);
-
+                  final lay = tableLayoutOf(
+                    Size(constraints.maxWidth, constraints.maxHeight),
+                    topBand: _topBandHeight,
+                  );
                   return Stack(
                     children: [
-                      // 左
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: RotatedBox(
-                            quarterTurns: 1,
-                            child: _seatArea(view, 3, riverW, showHidden: true),
-                          ),
-                        ),
-                      ),
-                      // 右
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: RotatedBox(
-                            quarterTurns: 3,
-                            child: _seatArea(view, 1, riverW, showHidden: true),
-                          ),
-                        ),
-                      ),
-                      // 中央: 「対面の河 → 中央パネル → 自分の河」をひとつのセットと
-                      // して手牌の上の領域に垂直中央寄せする。OverflowBox で高さ制約を
-                      // 外すため、河がどれだけ伸びてもセットごと広がるだけで、パネルは
-                      // 一切縮まない(左右の河とも重ならない)。
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: handW * TileWidget.aspect + 12,
-                        child: OverflowBox(
-                          minHeight: 0,
-                          maxHeight: double.infinity,
-                          alignment: Alignment.center,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              RotatedBox(
-                                quarterTurns: 2,
-                                child: _seatArea(
-                                  view,
-                                  2,
-                                  riverW,
-                                  showHidden: true,
-                                ),
-                              ),
-                              SizedBox(height: riverW * 0.25),
-                              GestureDetector(
-                                onTap: () => showRankTable(context, view),
-                                child: CenterPanel(
-                                  view: view,
-                                  scale: centerScale,
-                                ),
-                              ),
-                              SizedBox(height: riverW * 0.25),
-                              _seatArea(view, 0, riverW, showHidden: false),
-                            ],
-                          ),
-                        ),
-                      ),
-                      // 自分の手牌
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: _myHand(view, handW),
-                        ),
-                      ),
-                      // アクションボタン。
-                      // リーチ選択中は候補牌の上に待ち表示が出るので、その高さぶん
-                      // ボタンを持ち上げて重ならないようにする(_riichiWaitLabel の
-                      // ミニ牌+残り枚数の高さ ≒ handW * 1.2)。
-                      Align(
-                        alignment: Alignment.bottomRight,
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            bottom:
-                                handW * TileWidget.aspect +
-                                14 +
-                                (_riichiMode ? handW * 1.2 : 0),
-                            right: 8,
-                          ),
-                          child: _actionBar(view),
-                        ),
-                      ),
+                      ..._tableChildren(view, lay),
                       // 退出ボタン
                       Positioned(
                         top: 2,
@@ -795,30 +710,34 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                       ],
                       // イベントバナー(リーチ・ポン等)。発生した席の近くに出す。
+                      // 位置は卓の領域(縦長では上部の正方形)に対する相対位置。
                       if (_banner != null)
-                        Align(
-                          alignment: _bannerAlignment(
-                            _bannerSeat,
-                            view.youSeat,
-                          ),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 8,
+                        Positioned.fromRect(
+                          rect: lay.tableRect,
+                          child: Align(
+                            alignment: _bannerAlignment(
+                              _bannerSeat,
+                              view.youSeat,
                             ),
-                            decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: const Color(0xFFFFC400),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 8,
                               ),
-                            ),
-                            child: Text(
-                              _banner!,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFFFFC400),
+                              decoration: BoxDecoration(
+                                color: Colors.black87,
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                  color: const Color(0xFFFFC400),
+                                ),
+                              ),
+                              child: Text(
+                                _banner!,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFFFC400),
+                                ),
                               ),
                             ),
                           ),
@@ -829,7 +748,8 @@ class _GameScreenState extends State<GameScreen> {
                           alignment: Alignment.bottomCenter,
                           child: Padding(
                             padding: EdgeInsets.only(
-                              bottom: handW * TileWidget.aspect + 20,
+                              bottom:
+                                  lay.handBottom + lay.handH + lay.stripH + 20,
                             ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -878,7 +798,12 @@ class _GameScreenState extends State<GameScreen> {
                               Navigator.of(context).popUntil((r) => r.isFirst),
                         ),
                       // 顔文字キャスト(各プレイヤーの牌姿の近く・結果画面より前面)
-                      ..._emoteBubbles(view),
+                      Positioned.fromRect(
+                        rect: lay.tableRect,
+                        child: IgnorePointer(
+                          child: Stack(children: _emoteBubbles(view)),
+                        ),
+                      ),
                       // 牌譜再生中: 左上に局シーク・ポーズ・一手送り、右に☆(お気に入り局)。
                       // ポーズ中でも局結果・試合結果のオーバーレイ越しに操作できるよう、
                       // オーバーレイより前面(Stackの後ろ)に置く。
@@ -1084,11 +1009,203 @@ class _GameScreenState extends State<GameScreen> {
     ];
   }
 
+  /// 縦長の卓の上に確保するボタン帯の高さ。牌譜再生のポーズ中は一手送りと👻が
+  /// 二段目(top: 50)に並ぶので、その分も確保する。
+  double get _topBandHeight {
+    final s = session;
+    if (s is ReplaySession && !s.isGhost && s.isPaused) return 98;
+    return 50;
+  }
+
+  /// 卓(4 席・中央パネル)と、自分の手牌・操作ボタン。構成は [lay] の向きで変わる。
+  List<Widget> _tableChildren(GameView view, TableLayout lay) {
+    final riverW = lay.riverW;
+    final handW = lay.handW;
+    final me = view.players[view.youSeat];
+
+    // 上家・下家・中央の列(対面の河 → 中央パネル → 自分の河)。
+    // 横長では画面全体、縦長では上部の正方形に置く。
+    final seats = <Widget>[
+      // 左
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: RotatedBox(
+            quarterTurns: 1,
+            child: _seatArea(view, 3, riverW, showHidden: true),
+          ),
+        ),
+      ),
+      // 右
+      Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: RotatedBox(
+            quarterTurns: 3,
+            child: _seatArea(view, 1, riverW, showHidden: true),
+          ),
+        ),
+      ),
+      // 中央: 「対面の河 → 中央パネル → 自分の河」をひとつのセットとして
+      // 垂直中央寄せする。OverflowBox で高さ制約を外すため、河がどれだけ伸びても
+      // セットごと広がるだけで、パネルは一切縮まない(左右の河とも重ならない)。
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        // 横長では手牌の上の領域に収める
+        bottom: lay.isPortrait ? 0 : handW * TileWidget.aspect + 12,
+        child: OverflowBox(
+          minHeight: 0,
+          maxHeight: double.infinity,
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RotatedBox(
+                quarterTurns: 2,
+                child: _seatArea(view, 2, riverW, showHidden: true),
+              ),
+              SizedBox(height: riverW * 0.25),
+              GestureDetector(
+                onTap: () => showRankTable(context, view),
+                child: CenterPanel(view: view, scale: lay.centerScale),
+              ),
+              SizedBox(height: riverW * 0.25),
+              _seatArea(
+                view,
+                0,
+                riverW,
+                showHidden: false,
+                // 縦長では自分の副露を手牌の上の帯に置く
+                omitSelfMelds: lay.isPortrait,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+
+    // リーチ選択中は候補牌の上に待ち表示が出る(_riichiWaitLabel のミニ牌+
+    // 残り枚数の高さ ≒ handW * 1.2)ので、その高さぶん操作ボタンを持ち上げる。
+    final riichiLift = _riichiMode ? handW * 1.2 : 0.0;
+
+    final hand = Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: 4 + lay.handBottom),
+        // 狭すぎる画面では見せるだけで操作させない
+        child: IgnorePointer(
+          ignoring: lay.tooNarrow,
+          child: _myHand(view, handW),
+        ),
+      ),
+    );
+
+    if (!lay.isPortrait) {
+      return [
+        ...seats,
+        hand,
+        if (lay.tooNarrow)
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: lay.handH + 14),
+              child: _tooNarrowNotice(),
+            ),
+          )
+        else
+          // アクションボタン(右下・手牌の上)
+          Align(
+            alignment: Alignment.bottomRight,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: lay.handH + 14 + riichiLift,
+                right: 8,
+              ),
+              child: _actionBar(view),
+            ),
+          ),
+      ];
+    }
+
+    // 縦長: 正方形の卓 / 「操作ボタン + 自分の副露」の帯 / 手牌
+    return [
+      Positioned.fromRect(
+        rect: lay.tableRect,
+        child: Stack(children: seats),
+      ),
+      Positioned(
+        left: 8,
+        right: 8,
+        bottom: lay.handBottom + lay.handH + 8 + riichiLift,
+        height: lay.stripH,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: lay.tooNarrow
+                    ? _tooNarrowNotice()
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.bottomLeft,
+                        child: _actionBar(view),
+                      ),
+              ),
+            ),
+            if (me.melds.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: lay.tableRect.width * 0.5,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.bottomRight,
+                  child: MeldRow(
+                    melds: me.melds,
+                    tileWidth: riverW * 0.9,
+                    ownerSeat: view.youSeat,
+                    doraKinds: TileWidget.doraKindsFrom(view.doraIndicators),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      hand,
+    ];
+  }
+
+  /// 手牌が下限より小さい画面で、操作ボタンの代わりに出す案内。
+  Widget _tooNarrowNotice() {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Text(
+          '画面が狭いため操作できません。画面を広げてください',
+          style: TextStyle(color: Colors.white, fontSize: 13),
+        ),
+      ),
+    );
+  }
+
   Widget _seatArea(
     GameView view,
     int rel,
     double riverW, {
     required bool showHidden,
+    bool omitSelfMelds = false,
   }) {
     final seat = (view.youSeat + rel) % 4;
     final react = _reactPrompt;
@@ -1097,6 +1214,7 @@ class _GameScreenState extends State<GameScreen> {
       seat: seat,
       riverTileWidth: riverW,
       showHiddenHand: showHidden,
+      omitSelfMelds: omitSelfMelds,
       doraKinds: TileWidget.doraKindsFrom(view.doraIndicators),
       highlightTile: react != null && react.fromSeat == seat
           ? react.tile

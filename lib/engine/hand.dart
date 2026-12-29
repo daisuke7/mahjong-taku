@@ -267,13 +267,14 @@ int bestShantenAfterDiscard(List<int> hand, {required int meldCount}) {
 int calcShanten(List<int> counts, {required int meldCount}) {
   var best = _standardShanten(counts, meldCount);
   if (meldCount == 0) {
-    best = best < _chiitoiShanten(counts) ? best : _chiitoiShanten(counts);
-    best = best < _kokushiShanten(counts) ? best : _kokushiShanten(counts);
+    best = best < chiitoiShanten(counts) ? best : chiitoiShanten(counts);
+    best = best < kokushiShanten(counts) ? best : kokushiShanten(counts);
   }
   return best;
 }
 
-int _chiitoiShanten(List<int> counts) {
+/// 七対子のシャンテン数(門前前提)
+int chiitoiShanten(List<int> counts) {
   var pairs = 0;
   var kinds = 0;
   for (final c in counts) {
@@ -285,7 +286,8 @@ int _chiitoiShanten(List<int> counts) {
   return shanten;
 }
 
-int _kokushiShanten(List<int> counts) {
+/// 国士無双のシャンテン数(門前前提)
+int kokushiShanten(List<int> counts) {
   var kinds = 0;
   var hasPair = false;
   for (var t = 0; t < Tile.kindCount; t++) {

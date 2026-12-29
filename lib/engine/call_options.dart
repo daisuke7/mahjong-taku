@@ -52,11 +52,7 @@ List<List<int>> allChiForms(int calledKind) {
     final i5 = f.indexWhere((k) => Tile.number(k) == 5);
     if (i5 >= 0) {
       final v = List.of(f);
-      v[i5] = switch (Tile.normalize(v[i5])) {
-        4 => Tile.red5m,
-        13 => Tile.red5p,
-        _ => Tile.red5s,
-      };
+      v[i5] = Tile.redOf(v[i5]);
       out.add(v);
     }
   }

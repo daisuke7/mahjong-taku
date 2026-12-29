@@ -10,11 +10,13 @@ import 'package:flutter/material.dart';
 import '../engine/models.dart';
 import '../engine/yaku.dart';
 import '../engine/display_text.dart';
+import '../engine/score.dart';
 import '../engine/call_options.dart';
 import '../engine/tile.dart';
 import '../record/rec_paifu_store.dart';
 import '../record/record_engine.dart';
 import 'widgets/table_widgets.dart' show riverDisplayPlan;
+import 'widgets/table_layout.dart';
 import 'widgets/tile_widget.dart';
 
 // ---------------- セットアップ ----------------
@@ -38,7 +40,7 @@ class _RecordSetupScreenState extends State<RecordSetupScreen> {
   int _sticks = 0;
   final _scores = List.generate(
     4,
-    (_) => TextEditingController(text: '25000'),
+    (_) => TextEditingController(text: '$mleagueStartScore'),
     growable: false,
   );
 
@@ -59,8 +61,11 @@ class _RecordSetupScreenState extends State<RecordSetupScreen> {
         _names[i].text.trim().isEmpty ? seatWindName(i) : _names[i].text.trim(),
     ];
     final scores = _isFresh
-        ? List.filled(4, 25000)
-        : [for (final c in _scores) int.tryParse(c.text.trim()) ?? 25000];
+        ? List.filled(4, mleagueStartScore)
+        : [
+            for (final c in _scores)
+              int.tryParse(c.text.trim()) ?? mleagueStartScore,
+          ];
     final engine = RecordEngine(
       names: names,
       roundWind: _roundWind,
@@ -771,19 +776,33 @@ class _RecordScreenState extends State<RecordScreen> {
         body: SafeArea(
           child: Stack(
             children: [
-              Column(
-                children: [
-                  _topBar(),
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: _leftPanel()),
-                        _rightPanel(),
-                      ],
-                    ),
-                  ),
-                ],
+              LayoutBuilder(
+                builder: (context, c) {
+                  // 縦長の画面では、牌パレットと操作ボタンを 4 家の下に置く
+                  // (docs/portrait-layout-design.md)。
+                  final portrait = isPortraitSize(c.biggest);
+                  return Column(
+                    children: [
+                      _topBar(),
+                      Expanded(
+                        child: portrait
+                            ? _leftPanel()
+                            : Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(child: _leftPanel()),
+                                  _rightPanel(),
+                                ],
+                              ),
+                      ),
+                      if (portrait)
+                        SizedBox(
+                          height: widget.backfill ? 190 : 260,
+                          child: _rightPanel(width: c.maxWidth),
+                        ),
+                    ],
+                  );
+                },
               ),
               if (ended && !_resultHidden && !widget.backfill) _resultOverlay(),
             ],
@@ -804,55 +823,71 @@ class _RecordScreenState extends State<RecordScreen> {
       height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       color: const Color(0xFF10331C),
-      child: Row(
-        children: [
-          Text(
-            '${kyokuLabel(eng.roundWind, eng.kyokuNum, honba: eng.honba, alwaysHonba: true, honbaSep: ' ')} 供託${eng.sticksOnTable}'
-            ' 残り${eng.wallRemaining}',
-            style: const TextStyle(
-              color: Color(0xFF81C784),
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(width: 8),
-          // ドラ表示(ドラ牌そのもの)
-          for (final d in eng.doraTiles)
-            Padding(
-              padding: const EdgeInsets.only(right: 2),
-              child: TileWidget(tile: d, width: 14),
-            ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              _guide,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: inEdit ? const Color(0xFFFFD54F) : Colors.white70,
-                fontSize: 11,
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            // 局・供託・残り枚数・ドラ。幅の狭い画面では縮小して、案内と
+            // ボタンの場所を残す(横長では上限に届かず等倍のまま)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * 0.45),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${kyokuLabel(eng.roundWind, eng.kyokuNum, honba: eng.honba, alwaysHonba: true, honbaSep: ' ')} 供託${eng.sticksOnTable}'
+                      ' 残り${eng.wallRemaining}',
+                      style: const TextStyle(
+                        color: Color(0xFF81C784),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // ドラ表示(ドラ牌そのもの)
+                    for (final d in eng.doraTiles)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 2),
+                        child: TileWidget(tile: d, width: 14),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (inEdit)
-            _miniButton('完了', () {
-              setState(() {
-                _editSeat = null;
-                _fillEventIndex = null;
-                _doraAdding = false;
-                _kanSelecting = false;
-                _riichiArmed = false;
-              });
-            })
-          else if (widget.backfill)
-            _miniButton('✓ 完了(戻る)', () => Navigator.pop(context))
-          else ...[
-            if (eng.phase == 'ended' && _resultHidden)
-              _miniButton('結果へ', () => setState(() => _resultHidden = false)),
-            _miniButton('↩︎ 取消', eng.canUndo ? () => _run(eng.undo) : null),
-            _miniButton('⋮', _onMenu),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                _guide,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: inEdit ? const Color(0xFFFFD54F) : Colors.white70,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            if (inEdit)
+              _miniButton('完了', () {
+                setState(() {
+                  _editSeat = null;
+                  _fillEventIndex = null;
+                  _doraAdding = false;
+                  _kanSelecting = false;
+                  _riichiArmed = false;
+                });
+              })
+            else if (widget.backfill)
+              _miniButton('✓ 完了(戻る)', () => Navigator.pop(context))
+            else ...[
+              if (eng.phase == 'ended' && _resultHidden)
+                _miniButton('結果へ', () => setState(() => _resultHidden = false)),
+              _miniButton('↩︎ 取消', eng.canUndo ? () => _run(eng.undo) : null),
+              _miniButton('⋮', _onMenu),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1104,11 +1139,12 @@ class _RecordScreenState extends State<RecordScreen> {
     );
   }
 
-  Widget _rightPanel() {
+  /// 牌パレットと操作ボタン。横長では右端の幅 296 の列、縦長では下端に [width] 幅で置く。
+  Widget _rightPanel({double width = 296}) {
     return LayoutBuilder(
       builder: (context, outer) {
         return Container(
-          width: 296,
+          width: width,
           padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
           child: Column(
             children: [

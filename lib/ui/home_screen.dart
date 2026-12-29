@@ -15,6 +15,7 @@ import '../paifu/paifu_update_check.dart';
 import 'paifu_home_screen.dart';
 import 'widgets/guidebook.dart';
 import 'yomi_quiz_screen.dart';
+import 'widgets/menu_button.dart';
 
 /// アプリ内で使い回すプレイヤー設定(セッション中のみ保持)
 class PlayerPrefs {
@@ -195,11 +196,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      Features.netPlay
-                          ? 'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)'
-                          : 'ブラウザ版: CPU3人と打つ四人打ちリーチ麻雀(Mリーグルール)',
-                      style: const TextStyle(color: Colors.white54),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(
+                        Features.netPlay
+                            ? 'Wi-Fi・近距離・Bluetooth でつながる四人打ちリーチ麻雀(Mリーグルール)'
+                            : 'ブラウザ版: CPU3人と打つ四人打ちリーチ麻雀(Mリーグルール)',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white54),
+                      ),
                     ),
                     const SizedBox(height: 2),
                     const Text(
@@ -222,8 +227,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 20),
                     if (!Features.netPlay && _saved != null)
-                      SizedBox(
-                        width: 560,
+                      // 縦長・幅の狭い画面では画面幅に合わせる
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
                         child: ResumeBanner(
                           saved: _saved!,
                           onResume: () => resumeSoloGame(context, _saved!),
@@ -238,14 +244,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       runSpacing: 10,
                       alignment: WrapAlignment.center,
                       children: [
-                        _menuButton(
+                        MenuButton(
+                          width: 180,
                           icon: Icons.smart_toy,
                           label: 'ひとりで打つ',
                           subtitle: 'CPU3人と対局',
                           onTap: _startSolo,
                         ),
                         if (Features.netPlay)
-                          _menuButton(
+                          MenuButton(
+                            width: 180,
                             icon: Icons.wifi_tethering,
                             label: '部屋を作る',
                             subtitle: 'この端末がホストになる',
@@ -262,7 +270,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             },
                           ),
                         if (Features.netPlay)
-                          _menuButton(
+                          MenuButton(
+                            width: 180,
                             icon: Icons.search,
                             label: '部屋に入る',
                             subtitle: '近くの部屋を探す',
@@ -310,47 +319,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _menuButton({
-    required IconData icon,
-    required String label,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return SizedBox(
-      width: 180,
-      height: 92,
-      child: FilledButton.tonal(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF1B4D2B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFF2E7D32)),
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 26, color: const Color(0xFFFFE082)),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              subtitle,
-              style: const TextStyle(fontSize: 10.5, color: Colors.white54),
             ),
           ],
         ),

@@ -18,6 +18,7 @@ import '../engine/hand.dart';
 import '../engine/meld.dart';
 import '../engine/models.dart';
 import '../engine/safety.dart';
+import '../engine/score.dart';
 import '../engine/tile.dart';
 import '../paifu/ghost.dart';
 import '../paifu/paifu_db.dart';
@@ -309,8 +310,7 @@ Future<Map<String, dynamic>?> buildReactRecord({
   List<int> without(List<int> hand, List<int> kinds) {
     final h = List<int>.from(hand);
     for (final k in kinds) {
-      final i = h.indexWhere((t) => Tile.normalize(t) == k);
-      if (i >= 0) h.removeAt(i);
+      Tile.takeFrom(h, k);
     }
     return h;
   }
@@ -400,7 +400,7 @@ Future<List<Map<String, dynamic>>> extractGame(
   final players = db.gamePlayers(gameId);
   if (players.length != 4) return [];
   final seatOf = {for (var i = 0; i < 4; i++) players[i].id: i};
-  var scores = List<int>.filled(4, 25000);
+  var scores = List<int>.filled(4, mleagueStartScore);
   final out = <Map<String, dynamic>>[];
   for (final k in db.kyokus(gameId)) {
     final events = db.kyokuEvents(k.id);
@@ -466,7 +466,7 @@ Future<List<Map<String, dynamic>>> extractGame(
         },
       );
     } on StateError {
-      // 山を再構成できない局(配牌欠損・第1ツモ未記録の補完が矛盾する等)は飛ばす
+      // 山を再構成できない局(配牌欠損、少牌・多牌)は飛ばす
       skippedKyokus++;
       scores = nextScores;
       continue;

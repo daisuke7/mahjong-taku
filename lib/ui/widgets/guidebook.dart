@@ -242,17 +242,16 @@ class ScoreTablePage extends StatelessWidget {
     String cell(int fu, int han) {
       if (scoreImpossible(fu: fu, han: han, isTsumo: isTsumo)) return '—';
       final base = basePointsOf(han, fu);
-      if (isTsumo) {
-        if (isDealer) {
-          final each = ceil100(base * 2);
-          return '$each オール';
-        }
-        final ko = ceil100(base);
-        final oya = ceil100(base * 2);
-        return '$ko/$oya';
-      }
-      final ron = ceil100(base * (isDealer ? 6 : 4));
-      return '$ron';
+      final pay = paymentFromBase(
+        base: base,
+        isDealer: isDealer,
+        isTsumo: isTsumo,
+        honba: 0,
+        riichiSticks: 0,
+      );
+      if (!isTsumo) return '${pay.ron}';
+      if (isDealer) return '${pay.tsumoNonDealer} オール';
+      return '${pay.tsumoNonDealer}/${pay.tsumoDealer}';
     }
 
     return _grid(

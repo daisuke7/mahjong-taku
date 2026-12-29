@@ -1242,22 +1242,18 @@ int? _kokushiShanten(GameView view, List<int> hand, List<Meld> melds) {
   if (melds.isNotEmpty) return null; // 暗槓も国士を壊す
   final counts = toCounts(hand);
   var kinds = 0;
-  var hasPair = false;
   for (final k in _yaochuKinds) {
     if (counts[k] > 0) kinds++;
-    if (counts[k] >= 2) hasPair = true;
     // 1枚も持っていない種が場に尽きていれば13種そろわない
     if (counts[k] == 0 && remainingOf(k, view, hand) < 1) return null;
   }
   if (kinds < _minKokushiKinds) return null;
-  return max(0, 13 - kinds - (hasPair ? 1 : 0));
+  return max(0, kokushiShanten(counts));
 }
 
-const List<int> _yaochuKinds = [
-  0, 8, // 1m 9m
-  9, 17, // 1p 9p
-  18, 26, // 1s 9s
-  27, 28, 29, 30, 31, 32, 33, // 東南西北白發中
+final List<int> _yaochuKinds = [
+  for (var k = 0; k < Tile.kindCount; k++)
+    if (Tile.isTerminalOrHonor(k)) k,
 ];
 
 /// 面子になり得るブロック全て(刻子34 + 順子21)
@@ -1423,16 +1419,7 @@ int? _recommendDiscard(
 int _shapeShanten(List<int> tiles, int meldCount, YakuShape shape) {
   final counts = toCounts(tiles);
   if (shape == YakuShape.chiitoi) {
-    // 七対子シャンテン(門前前提)
-    var pairs = 0;
-    var kinds = 0;
-    for (final c in counts) {
-      if (c > 0) kinds++;
-      if (c >= 2) pairs++;
-    }
-    var shanten = 6 - pairs;
-    if (kinds < 7) shanten += 7 - kinds;
-    return shanten;
+    return chiitoiShanten(counts);
   }
   return calcShanten(counts, meldCount: meldCount);
 }

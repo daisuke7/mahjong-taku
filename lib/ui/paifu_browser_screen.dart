@@ -7,6 +7,7 @@ import '../engine/tile.dart';
 import '../paifu/favorite_store.dart';
 import '../paifu/my_paifu_source.dart';
 import '../paifu/my_paifu_store.dart';
+import '../paifu/own_paifu_files.dart';
 import '../paifu/paifu_db.dart';
 import '../paifu/paifu_store.dart';
 import '../paifu/replay_session.dart';
@@ -854,7 +855,7 @@ class _MyGamePickScreen extends StatefulWidget {
 }
 
 class _MyGamePickScreenState extends State<_MyGamePickScreen> {
-  List<MyPaifuSummary>? _games;
+  List<OwnPaifuSummary>? _games;
 
   @override
   void initState() {
@@ -867,7 +868,7 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
     if (mounted) setState(() => _games = games);
   }
 
-  Future<void> _confirmDelete(MyPaifuSummary g) async {
+  Future<void> _confirmDelete(OwnPaifuSummary g) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -900,7 +901,7 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
           ? '読み込み中…'
           : 'まだ保存された対局がありません。\nソロや通信対戦をホストとして打つと自動で貯まります。',
       children: [
-        for (final g in games ?? const <MyPaifuSummary>[])
+        for (final g in games ?? const <OwnPaifuSummary>[])
           _PickTile(
             label: '${g.date} ${g.kyokuCount}局${g.finished ? '' : ' (途中終了)'}',
             subtitle: [
@@ -921,7 +922,7 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
 }
 
 class _MyPlayerPickScreen extends StatelessWidget {
-  final MyPaifuSummary summary;
+  final OwnPaifuSummary summary;
 
   const _MyPlayerPickScreen({required this.summary});
 
@@ -968,7 +969,7 @@ class _RecGamePickScreen extends StatefulWidget {
 }
 
 class _RecGamePickScreenState extends State<_RecGamePickScreen> {
-  List<RecPaifuSummary>? _games;
+  List<OwnPaifuSummary>? _games;
 
   @override
   void initState() {
@@ -981,7 +982,7 @@ class _RecGamePickScreenState extends State<_RecGamePickScreen> {
     if (mounted) setState(() => _games = games);
   }
 
-  Future<void> _confirmDelete(RecPaifuSummary g) async {
+  Future<void> _confirmDelete(OwnPaifuSummary g) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1046,7 +1047,7 @@ class _RecGamePickScreenState extends State<_RecGamePickScreen> {
 }
 
 class _RecPlayerPickScreen extends StatelessWidget {
-  final RecPaifuSummary summary;
+  final OwnPaifuSummary summary;
 
   const _RecPlayerPickScreen({required this.summary});
 

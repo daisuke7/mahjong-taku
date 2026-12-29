@@ -205,36 +205,43 @@ void main() {
     expect(find.text('役一覧'), findsNothing);
   });
 
-  testWidgets('各ページが実寸でオーバーフローしない', (tester) async {
-    // 横画面の実寸相当(SE横)で各ページを描画し、例外が出ないか確認
-    tester.view.physicalSize = const Size(1334, 750);
-    tester.view.devicePixelRatio = 2.0;
-    addTearDown(tester.view.reset);
+  // 横画面の実寸相当(SE横)と、縦画面(SE縦・iPhone 17 縦)で各ページを描画し、
+  // 例外が出ないか確認
+  for (final size in const [
+    Size(1334, 750),
+    Size(750, 1334),
+    Size(1206, 2622),
+  ]) {
+    testWidgets('各ページが実寸でオーバーフローしない $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = size.width == 1206 ? 3.0 : 2.0;
+      addTearDown(tester.view.reset);
 
-    for (final page in const [
-      TileListPage(),
-      YakuListPage(),
-      ScoreTablePage(),
-      FuTablePage(),
-      GlossaryPage(),
-      AboutPage(),
-    ]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            backgroundColor: const Color(0xFF12331E),
-            body: SafeArea(child: SingleChildScrollView(child: page)),
+      for (final page in const [
+        TileListPage(),
+        YakuListPage(),
+        ScoreTablePage(),
+        FuTablePage(),
+        GlossaryPage(),
+        AboutPage(),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              backgroundColor: const Color(0xFF12331E),
+              body: SafeArea(child: SingleChildScrollView(child: page)),
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(
-        tester.takeException(),
-        isNull,
-        reason: '${page.runtimeType} でレイアウトエラー',
-      );
-    }
-  });
+        );
+        await tester.pump();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: '${page.runtimeType} でレイアウトエラー',
+        );
+      }
+    });
+  }
 
   testWidgets('牌一覧: 読み方一覧と発音付き読み例を表示', (tester) async {
     tester.view.physicalSize = const Size(1334, 1400);

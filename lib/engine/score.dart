@@ -73,6 +73,9 @@ List<int> rankSeatsByScore(List<int> scores) =>
       return d != 0 ? d : a - b;
     });
 
+/// Mリーグの開始時の持ち点
+const mleagueStartScore = 25000;
+
 /// Mリーグ順位点(オカ込み): 1位+50 / 2位+10 / 3位▲10 / 4位▲30 (千点単位)
 const mleagueRankBonus = [50000, 10000, -10000, -30000];
 
@@ -216,6 +219,25 @@ Payment calcPayment({
   required int riichiSticks,
 }) {
   final (base, label) = _basePoints(score);
+  return paymentFromBase(
+    base: base,
+    label: label,
+    isDealer: isDealer,
+    isTsumo: isTsumo,
+    honba: honba,
+    riichiSticks: riichiSticks,
+  );
+}
+
+/// 基本点からの支払い計算。実際の和了([calcPayment])と逆転計算が共有する。
+Payment paymentFromBase({
+  required int base,
+  required bool isDealer,
+  required bool isTsumo,
+  required int honba,
+  required int riichiSticks,
+  String label = '',
+}) {
   final pot = riichiSticks * 1000;
 
   if (isTsumo) {

@@ -181,7 +181,7 @@ class GameEngine {
   }) : _rng = Random(seed),
        _seats = List.generate(
          4,
-         (i) => _SeatState(names[i], isCpu[i], !isCpu[i], 25000),
+         (i) => _SeatState(names[i], isCpu[i], !isCpu[i], mleagueStartScore),
        ) {
     for (final s in _seats) {
       s.score = config.startScore;
@@ -1107,9 +1107,9 @@ class GameEngine {
         if (act.type == 'kan') {
           // 大明槓
           final taken = [
-            _takeTileOfKind(callerState.hand, tileKind),
-            _takeTileOfKind(callerState.hand, tileKind),
-            _takeTileOfKind(callerState.hand, tileKind),
+            Tile.takeFrom(callerState.hand, tileKind)!,
+            Tile.takeFrom(callerState.hand, tileKind)!,
+            Tile.takeFrom(callerState.hand, tileKind)!,
             tile,
           ]..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
           callerState.melds.add(
@@ -1160,8 +1160,8 @@ class GameEngine {
               ? act.tiles
               : defaultPonExpose(callerState.hand, tileKind);
           final taken = [
-            _takeExactTile(callerState.hand, expose[0]),
-            _takeExactTile(callerState.hand, expose[1]),
+            Tile.takeFrom(callerState.hand, expose[0])!,
+            Tile.takeFrom(callerState.hand, expose[1])!,
             tile,
           ]..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
           callerState.melds.add(
@@ -1192,8 +1192,8 @@ class GameEngine {
           forbidden = ponKuikaeForbidden(tileKind);
         } else {
           // チー: 指定の実牌(赤/通常)を使う
-          final a = _takeExactTile(callerState.hand, act.tiles[0]);
-          final b = _takeExactTile(callerState.hand, act.tiles[1]);
+          final a = Tile.takeFrom(callerState.hand, act.tiles[0])!;
+          final b = Tile.takeFrom(callerState.hand, act.tiles[1])!;
           final run = [tile, a, b]
             ..sort((x, y) => Tile.sortKey(x) - Tile.sortKey(y));
           callerState.melds.add(
@@ -1231,25 +1231,6 @@ class GameEngine {
       afterCall = false;
       forbidden = [];
     }
-  }
-
-  /// 手牌から指定牌種を1枚取り出す(通常牌を優先し赤を温存)
-  int _takeTileOfKind(List<int> hand, int kind) {
-    var idx = hand.indexOf(kind);
-    if (idx < 0) {
-      idx = hand.indexWhere((t) => Tile.normalize(t) == kind);
-    }
-    return hand.removeAt(idx);
-  }
-
-  /// 手牌から指定の実牌を取り出す(赤/通常の指定を厳密に)。
-  /// 指定牌が無ければ同種の任意牌にフォールバック。
-  int _takeExactTile(List<int> hand, int tileId) {
-    var idx = hand.indexOf(tileId);
-    if (idx < 0) {
-      idx = hand.indexWhere((t) => Tile.normalize(t) == Tile.normalize(tileId));
-    }
-    return hand.removeAt(idx);
   }
 
   /// 責任払いの成立チェック(3つ目の三元牌・4つ目の風牌を鳴かせた場合)

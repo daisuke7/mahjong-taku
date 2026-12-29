@@ -49,6 +49,57 @@ GameView _viewWith(HandResult result) {
 }
 
 void main() {
+  testWidgets('縦長の狭い画面(402x874)でも和了表示が横にあふれない', (tester) async {
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    // 満貫(役 3 つ)+ 副露 1 組で、牌姿と点数表が最も横に長くなる形
+    final hand = tiles('234567m234p34566s');
+    final result = HandResult(
+      type: 'win',
+      wins: [
+        WinInfo(
+          seat: 1,
+          fromSeat: -1,
+          winTile: tiles('5s')[0],
+          score: const WinScore(
+            yaku: [YakuItem('立直', 1), YakuItem('門前清自摸和', 1), YakuItem('ドラ', 2)],
+            han: 4,
+            fu: 30,
+            yakuman: 0,
+          ),
+          points: 8000,
+          label: '満貫',
+          hand: hand,
+          melds: const [],
+        ),
+      ],
+      scoreChanges: const [-2000, 8000, -4000, -2000],
+      scores: const [23000, 33000, 21000, 23000],
+      dealerContinues: false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              HandResultOverlay(
+                view: _viewWith(result),
+                acked: false,
+                onAdvance: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('次へ'), findsOneWidget);
+    // 縮小しても画面内に収まる
+    final r = tester.getRect(find.text('次へ'));
+    expect(r.right, lessThanOrEqualTo(402));
+  });
+
   testWidgets('和了表示: 和了牌は牌姿から分離して右端に表示される', (tester) async {
     tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -360,132 +411,138 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('試合結果: スタッツ表と次の試合ボタンが表示される', (tester) async {
-    tester.view.physicalSize = const Size(1600, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+  // 横画面と縦画面(iPhone 17 縦)
+  for (final size in const [Size(1600, 900), Size(402, 874), Size(320, 568)]) {
+    testWidgets('試合結果: スタッツ表と次の試合ボタンが表示される $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
-    final base = _viewWith(
-      const HandResult(
-        type: 'draw',
-        scoreChanges: [0, 0, 0, 0],
-        scores: [42000, 30000, 18000, 10000],
-        dealerContinues: false,
-      ),
-    );
-    final view = GameView(
-      youSeat: base.youSeat,
-      dealer: 0,
-      roundWind: 1,
-      kyoku: 4,
-      honba: 0,
-      riichiSticks: 0,
-      wallRemaining: 0,
-      currentSeat: -1,
-      scores: const [42000, 30000, 18000, 10000],
-      doraIndicators: tiles('1m'),
-      hand: const [],
-      players: base.players,
-      phase: 'gameEnd',
-      gameResult: const GameResult(
-        ranking: [0, 1, 2, 3],
-        scores: [42000, 30000, 18000, 10000],
-        points: [62.0, 10.0, -22.0, -50.0],
-      ),
-      history: [
-        _stats(const [62.0, 10.0, -22.0, -50.0]),
-      ],
-      gameIndex: 1,
-      currentStats: GameStats.zero(),
-    );
+      final base = _viewWith(
+        const HandResult(
+          type: 'draw',
+          scoreChanges: [0, 0, 0, 0],
+          scores: [42000, 30000, 18000, 10000],
+          dealerContinues: false,
+        ),
+      );
+      final view = GameView(
+        youSeat: base.youSeat,
+        dealer: 0,
+        roundWind: 1,
+        kyoku: 4,
+        honba: 0,
+        riichiSticks: 0,
+        wallRemaining: 0,
+        currentSeat: -1,
+        scores: const [42000, 30000, 18000, 10000],
+        doraIndicators: tiles('1m'),
+        hand: const [],
+        players: base.players,
+        phase: 'gameEnd',
+        gameResult: const GameResult(
+          ranking: [0, 1, 2, 3],
+          scores: [42000, 30000, 18000, 10000],
+          points: [62.0, 10.0, -22.0, -50.0],
+        ),
+        history: [
+          _stats(const [62.0, 10.0, -22.0, -50.0]),
+        ],
+        gameIndex: 1,
+        currentStats: GameStats.zero(),
+      );
 
-    var nextPressed = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Stack(
-            children: [
-              GameResultOverlay(
-                view: view,
-                isHost: true,
-                onNextGame: () => nextPressed = true,
-                onExit: () {},
-              ),
-            ],
+      var nextPressed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                GameResultOverlay(
+                  view: view,
+                  isHost: true,
+                  onNextGame: () => nextPressed = true,
+                  onExit: () {},
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.text('第1試合 結果'), findsOneWidget);
-    expect(find.text('ポイント'), findsOneWidget);
-    expect(find.text('アガリ'), findsOneWidget);
-    expect(find.text('リーチ'), findsOneWidget);
-    expect(find.text('放銃'), findsOneWidget);
-    expect(find.text('+62.0'), findsOneWidget);
-    expect(find.text('▲50.0'), findsOneWidget);
+      expect(find.text('第1試合 結果'), findsOneWidget);
+      expect(find.text('ポイント'), findsOneWidget);
+      expect(find.text('アガリ'), findsOneWidget);
+      expect(find.text('リーチ'), findsOneWidget);
+      expect(find.text('放銃'), findsOneWidget);
+      expect(find.text('+62.0'), findsOneWidget);
+      expect(find.text('▲50.0'), findsOneWidget);
 
-    await tester.tap(find.text('次の試合へ'));
-    expect(nextPressed, isTrue);
-  });
+      await tester.tap(find.text('次の試合へ'));
+      expect(nextPressed, isTrue);
+    });
+  }
 
-  testWidgets('総合成績表: 試合ごとの行・対局中の行・合計、行タップでスタッツ', (tester) async {
-    tester.view.physicalSize = const Size(1600, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+  // 横画面と縦画面(iPhone 17 縦)
+  for (final size in const [Size(1600, 900), Size(402, 874), Size(320, 568)]) {
+    testWidgets('総合成績表: 試合ごとの行・対局中の行・合計、行タップでスタッツ $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
-    final base = _viewWith(
-      const HandResult(
-        type: 'draw',
-        scoreChanges: [0, 0, 0, 0],
-        scores: [25000, 25000, 25000, 25000],
-        dealerContinues: false,
-      ),
-    );
-    final view = GameView(
-      youSeat: 0,
-      dealer: 0,
-      roundWind: 0,
-      kyoku: 2,
-      honba: 0,
-      riichiSticks: 0,
-      wallRemaining: 40,
-      currentSeat: 0,
-      scores: const [26000, 25000, 25000, 24000],
-      doraIndicators: tiles('1m'),
-      hand: const [],
-      players: base.players,
-      phase: 'playing',
-      history: [
-        _stats(const [62.0, 10.0, -22.0, -50.0]),
-        _stats(const [-30.0, 50.0, -15.0, -5.0]),
-      ],
-      gameIndex: 3,
-      currentStats: _stats(const [17.0, 5.0, -5.0, -17.0]),
-    );
+      final base = _viewWith(
+        const HandResult(
+          type: 'draw',
+          scoreChanges: [0, 0, 0, 0],
+          scores: [25000, 25000, 25000, 25000],
+          dealerContinues: false,
+        ),
+      );
+      final view = GameView(
+        youSeat: 0,
+        dealer: 0,
+        roundWind: 0,
+        kyoku: 2,
+        honba: 0,
+        riichiSticks: 0,
+        wallRemaining: 40,
+        currentSeat: 0,
+        scores: const [26000, 25000, 25000, 24000],
+        doraIndicators: tiles('1m'),
+        hand: const [],
+        players: base.players,
+        phase: 'playing',
+        history: [
+          _stats(const [62.0, 10.0, -22.0, -50.0]),
+          _stats(const [-30.0, 50.0, -15.0, -5.0]),
+        ],
+        gameIndex: 3,
+        currentStats: _stats(const [17.0, 5.0, -5.0, -17.0]),
+      );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Stack(
-            children: [ScoreboardOverlay(view: view, onClose: () {})],
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [ScoreboardOverlay(view: view, onClose: () {})],
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    // 終了2試合+対局中1試合+合計
-    expect(find.text('第1試合'), findsOneWidget);
-    expect(find.text('第2試合'), findsOneWidget);
-    expect(find.text('第3試合(対局中)'), findsOneWidget);
-    expect(find.text('合計'), findsOneWidget);
-    // 合計 = 62-30+17 = +49.0 (P0列)
-    expect(find.text('+49.0'), findsOneWidget);
+      // 終了2試合+対局中1試合+合計
+      expect(find.text('第1試合'), findsOneWidget);
+      expect(find.text('第2試合'), findsOneWidget);
+      expect(find.text('第3試合(対局中)'), findsOneWidget);
+      expect(find.text('合計'), findsOneWidget);
+      // 合計 = 62-30+17 = +49.0 (P0列)
+      expect(find.text('+49.0'), findsOneWidget);
 
-    // 行タップでその試合のスタッツダイアログ
-    await tester.tap(find.text('第1試合'));
-    await tester.pumpAndSettle();
-    expect(find.text('第1試合のゲームスタッツ'), findsOneWidget);
-    expect(find.text('アガリ'), findsOneWidget);
-  });
+      // 行タップでその試合のスタッツダイアログ
+      await tester.tap(find.text('第1試合'));
+      await tester.pumpAndSettle();
+      expect(find.text('第1試合のゲームスタッツ'), findsOneWidget);
+      expect(find.text('アガリ'), findsOneWidget);
+    });
+  }
 }

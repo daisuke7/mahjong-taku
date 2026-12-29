@@ -22,6 +22,7 @@
 | [transport-design.md](transport-design.md) | 対戦通信の設計。WebSocket / 近距離 / BLE の 3 経路を並列に待ち受ける方針、全経路が通る整形層(圧縮・分割・再結合)、BLE の UUID と MTU の扱い、実機検証の手順 |
 | [manual-paifu-design.md](manual-paifu-design.md) | 手動牌譜記録(放送を見ながら牌譜を入力する機能)の設計検討と v1 の実装範囲。状態機械・保存形式・ビューアとの接続 |
 | [commentary-design.md](commentary-design.md) | 実況テロップの構想(未実装)。局面から事実を計算する部分と文にする部分を分け、定型文 → OS 内蔵 LLM → 外部 API の段階構成にする案 |
+| [portrait-layout-design.md](portrait-layout-design.md) | 縦画面レイアウト案(2026-12-16、iPhone Duo・foldable 対応のため。実装済み、末尾に変更点と確認結果)。正方形の卓の下に手牌を積む構成、現行の寸法の式と各画面サイズへの当てはめ、決めてほしいこと、実機で確かめること |
 | [matrix-idea.md](matrix-idea.md) | Matrix プロトコルを使う構想(2026-12-03、妄想段階・着手予定なし)。通信経路としては遠隔対局の中継にしかならないという評価と、大会を開いて観戦者が閲覧アプリを自作できる公開プロトコルとしての構想、調べた仕様・SDK・規約の事実 |
 
 ## 牌譜データベース(konoui/m-league-game-db)の知見

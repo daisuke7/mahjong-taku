@@ -5,11 +5,9 @@ import 'ui/home_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // 横画面専用
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
+  // 向きは固定しない。卓の構成は画面の縦横比で決める
+  // (iPhone Duo の内側画面や Android の大画面は向きの固定に従わないため。
+  // docs/portrait-layout-design.md)。
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const MahjongApp());
 }

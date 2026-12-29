@@ -560,9 +560,7 @@ class CpuAgent implements PlayerAgent {
   /// 指定牌種を1枚除いたコピーを返す
   List<int> _removeOneOfKind(List<int> hand, int kind) {
     final copy = List<int>.from(hand);
-    var idx = copy.indexOf(kind);
-    if (idx < 0) idx = copy.indexWhere((t) => Tile.normalize(t) == kind);
-    if (idx >= 0) copy.removeAt(idx);
+    Tile.takeFrom(copy, kind);
     return copy;
   }
 
