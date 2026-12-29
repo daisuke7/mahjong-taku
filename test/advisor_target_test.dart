@@ -4,7 +4,7 @@ import 'package:mahjong_taku/engine/meld.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// 三色同順・一気通貫は「3面子そろって初めて成立する」ため、他の役のように
 /// 今の形から気配を読むことができない。順子3つを固定したシャンテン数で

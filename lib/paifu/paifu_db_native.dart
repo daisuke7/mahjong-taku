@@ -486,12 +486,12 @@ class PaifuDb implements PaifuDbApi {
     final meldsByKyoku = <int, List<Row>>{};
     for (final r in _db.select(
       'SELECT e.kyoku_id AS kid, e.event_order AS eo, m.actor_player_id AS pid, '
-      'm.kind, m.block FROM event e JOIN ('
-      "SELECT event_id, actor_player_id, 'pon' AS kind, block FROM pon_event UNION ALL "
-      "SELECT event_id, actor_player_id, 'chi', block FROM chi_event UNION ALL "
-      "SELECT event_id, actor_player_id, 'daiminkan', block FROM daiminkan_event UNION ALL "
-      "SELECT event_id, actor_player_id, 'ankan', block FROM ankan_event UNION ALL "
-      "SELECT event_id, actor_player_id, 'shominkan', block FROM shominkan_event"
+      'm.kind, m.block, m.called FROM event e JOIN ('
+      "SELECT event_id, actor_player_id, 'pon' AS kind, block, tile AS called FROM pon_event UNION ALL "
+      "SELECT event_id, actor_player_id, 'chi', block, tile FROM chi_event UNION ALL "
+      "SELECT event_id, actor_player_id, 'daiminkan', block, tile FROM daiminkan_event UNION ALL "
+      "SELECT event_id, actor_player_id, 'ankan', block, NULL FROM ankan_event UNION ALL "
+      "SELECT event_id, actor_player_id, 'shominkan', block, NULL FROM shominkan_event"
       ') m ON m.event_id = e.id '
       'WHERE e.kyoku_id IN (${List.filled(kyokuIds.length, '?').join(',')})',
       kyokuIds.toList(),
@@ -516,6 +516,12 @@ class PaifuDb implements PaifuDbApi {
           m['block'] as String,
           wait,
         );
+        // 鳴かれた牌は河の枚数(discarded)にも入っているので、二重に数えない
+        final called = m['called'] as String?;
+        if (called != null &&
+            Tile.normalize(Tile.fromDbNotation(called)) == wait) {
+          inMelds--;
+        }
       }
       if (base - inMelds == 1) out.add((kid, pid));
     }

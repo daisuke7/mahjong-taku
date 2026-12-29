@@ -395,7 +395,8 @@ class _IdealBorderPainter extends CustomPainter {
 
 /// 牌の横並び(和了表示・ドラ表示などの単純列)
 class TileRow extends StatelessWidget {
-  final List<int> tiles;
+  /// null は伏せ牌。
+  final List<int?> tiles;
   final double tileWidth;
   final Set<int> highlightIndexes;
   final Set<int> doraKinds;
@@ -420,7 +421,10 @@ class TileRow extends StatelessWidget {
               tile: tiles[i],
               width: tileWidth,
               highlighted: highlightIndexes.contains(i),
-              dora: doraKinds.contains(Tile.normalize(tiles[i])),
+              dora: switch (tiles[i]) {
+                null => false,
+                final t => doraKinds.contains(Tile.normalize(t)),
+              },
             ),
           ),
       ],

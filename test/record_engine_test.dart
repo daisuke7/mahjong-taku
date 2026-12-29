@@ -2,11 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 import 'package:mahjong_taku/record/record_engine.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show t, tiles;
 
 RecordEngine makeEngine() => RecordEngine(names: ['東家', '南家', '西家', '北家']);
-
-int t(String s) => tiles(s)[0];
 
 void main() {
   test('ドラ牌そのもの→表示牌の逆変換', () {

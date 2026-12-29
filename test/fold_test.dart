@@ -91,9 +91,12 @@ void main() {
       );
     });
 
-    test('向きの合わない折り目・端にある折り目は避けない', () {
+    test('使える広さが残らない折り目・端にある折り目は避けない', () {
       expect(tableLayoutOf(landscape, fold: horizontalFold).fold, isNull);
-      expect(tableLayoutOf(portrait, fold: verticalFold).fold, isNull);
+      expect(
+        tableLayoutOf(portrait, fold: const Rect.fromLTWH(20, 0, 40, 951)).fold,
+        isNull,
+      );
       // 開閉の途中では、前の画面の位置が一瞬残ることがある
       expect(
         tableLayoutOf(const Size(382, 678), fold: horizontalFold).fold,
@@ -109,10 +112,74 @@ void main() {
     });
   });
 
-  for (final (name, size, bounds) in [
-    ('横長', landscape, verticalFold),
-    ('縦長', portrait, horizontalFold),
-  ]) {
+  // 端末の内側画面から安全領域を除いた、おおよその大きさ
+  const foldables = [
+    ('Duo 横長', landscape, verticalFold),
+    ('Duo 縦長', portrait, horizontalFold),
+    // Pixel 9 Pro Fold: ほぼ正方形
+    ('正方形・縦の折り目', Size(852, 831), Rect.fromLTWH(406, 0, 40, 831)),
+    ('正方形・横の折り目', Size(883, 800), Rect.fromLTWH(0, 386, 883, 40)),
+    // Galaxy Z Fold: 縦長の画面に縦の折り目
+    ('縦長・縦の折り目', Size(673, 800), Rect.fromLTWH(316.5, 0, 40, 800)),
+  ];
+
+  for (final (name, size, bounds) in foldables) {
+    testWidgets('$name: 河が 4 段になっても、中央パネルと左右の河が重ならない', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final lay = tableLayoutOf(size, topBand: 50, fold: bounds);
+      expect(lay.fold, bounds);
+      final view = _fullRivers();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              Positioned.fromRect(
+                rect: lay.tableRect,
+                child: TableSeats(
+                  lay: lay,
+                  bottom: lay.isPortrait ? 0 : lay.handH + 12,
+                  seat: (rel, gap) => SeatArea(
+                    player: view.players[rel],
+                    seat: rel,
+                    riverTileWidth: lay.riverW,
+                    showHiddenHand: rel != 0,
+                    foldGap: gap,
+                  ),
+                  panel: (part) => CenterPanel(
+                    view: view,
+                    scale: lay.centerScale,
+                    part: part,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      Rect river(int seat) => tester.getRect(
+        find.descendant(
+          of: find.byWidgetPredicate((w) => w is SeatArea && w.seat == seat),
+          matching: find.byType(DiscardRiver),
+        ),
+      );
+      for (var i = 0; i < 2; i++) {
+        final panel = tester.getRect(find.byType(CenterPanel).at(i));
+        for (final seat in [1, 3]) {
+          // 1pt までは、河の牌の周りの隙間に収まる
+          final hit = panel.intersect(river(seat));
+          expect(
+            hit.width > 1 && hit.height > 1,
+            isFalse,
+            reason: '席$seat の河 ${river(seat)} とパネル $panel',
+          );
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('$name: 1 局通して、牌・パネル・結果画面が折り目にかからない', (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
@@ -213,6 +280,37 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 }
+
+/// 全員が 20 枚(4 段目まで)捨てた局面。
+GameView _fullRivers() => GameView(
+  youSeat: 0,
+  dealer: 0,
+  roundWind: 0,
+  kyoku: 1,
+  honba: 0,
+  riichiSticks: 0,
+  wallRemaining: 0,
+  currentSeat: 0,
+  scores: const [25000, 25000, 25000, 25000],
+  doraIndicators: const [0],
+  hand: const [],
+  phase: 'playing',
+  currentStats: GameStats.zero(),
+  players: [
+    for (var s = 0; s < 4; s++)
+      PlayerView(
+        name: 'P$s',
+        isCpu: true,
+        connected: true,
+        riichi: false,
+        handCount: 13,
+        melds: const [],
+        discards: [
+          for (var i = 0; i < 20; i++) DiscardInfo(i, order: i * 4 + s),
+        ],
+      ),
+  ],
+);
 
 class _Probe extends StatefulWidget {
   final VoidCallback onInit;

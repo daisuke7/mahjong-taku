@@ -4,7 +4,7 @@ import 'package:mahjong_taku/engine/meld.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// 手牌の現物ハイライトの2段階(濃い青=全脅威に通る/薄い青=リーチにのみ現物)。
 /// 守備アドバイスの「青=現物」(全脅威基準)と手牌表示の食い違いを

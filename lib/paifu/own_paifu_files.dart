@@ -59,6 +59,13 @@ Future<List<OwnPaifuSummary>> listOwnPaifu(Directory dir) async {
   return summaries;
 }
 
+/// 1試合の牌譜を削除する。無い・消せないときは何もしない。
+Future<void> deleteOwnPaifu(File f) async {
+  try {
+    if (await f.exists()) await f.delete();
+  } catch (_) {}
+}
+
 /// 1試合の牌譜を読み込み、現在の版に繰り上げる。無い・壊れているなら null。
 Future<Map<String, dynamic>?> loadOwnPaifu(File f) async {
   try {

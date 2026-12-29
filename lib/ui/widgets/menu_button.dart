@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-/// ホームと牌譜メニューに並べる大きなボタン(アイコン+見出し+説明文)。
+/// ホーム・牌譜メニュー・読みクイズの難易度に並べる大きなボタン(アイコン+見出し+
+/// 説明文)。アイコンを省くと、その分の高さを使って説明文を折り返す。
 ///
 /// 大きさは固定。端末の文字サイズを大きくしていて中身が収まらないときは、
 /// あふれさせずに中身ごと縮小する。
 class MenuButton extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
   final String label;
   final String subtitle;
   final VoidCallback? onTap;
@@ -13,7 +14,7 @@ class MenuButton extends StatelessWidget {
 
   const MenuButton({
     super.key,
-    required this.icon,
+    this.icon,
     required this.label,
     required this.subtitle,
     required this.onTap,
@@ -42,14 +43,16 @@ class MenuButton extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 26,
-                color: enabled
-                    ? const Color(0xFFFFE082)
-                    : const Color(0x66FFE082),
-              ),
-              const SizedBox(height: 4),
+              if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 26,
+                  color: enabled
+                      ? const Color(0xFFFFE082)
+                      : const Color(0x66FFE082),
+                ),
+                const SizedBox(height: 4),
+              ],
               Text(
                 label,
                 style: TextStyle(
@@ -59,9 +62,15 @@ class MenuButton extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: icon == null ? width - 24 : double.infinity,
+                ),
+                child: Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+                ),
               ),
             ],
           ),

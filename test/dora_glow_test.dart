@@ -5,7 +5,7 @@ import 'package:mahjong_taku/engine/tile.dart';
 import 'package:mahjong_taku/ui/widgets/table_widgets.dart';
 import 'package:mahjong_taku/ui/widgets/tile_widget.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 GameView _viewWithDora(List<int> indicators) {
   final players = List.generate(

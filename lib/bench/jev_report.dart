@@ -9,6 +9,9 @@ import 'jev_bench.dart' show riichiKeyPrefix;
 /// 単価(USD / 100万入力トークン)。docs.typesafe.ai/models(2026-09-19)
 const jevUsdPerMillionInputTokens = 0.042;
 
+/// 割合の表記「46.6%」
+String percentLabel(double rate) => '${(rate * 100).toStringAsFixed(1)}%';
+
 class Tally {
   int n = 0;
   int hit = 0;
@@ -18,8 +21,7 @@ class Tally {
     if (ok) hit++;
   }
 
-  String get label =>
-      n == 0 ? '-' : '${(rate * 100).toStringAsFixed(1)}% ($hit/$n)';
+  String get label => n == 0 ? '-' : '${percentLabel(rate)} ($hit/$n)';
 }
 
 /// 2×2 表(プロが「する」か × 判定が「する」か)
@@ -229,7 +231,7 @@ BenchSummary summarize(
 }
 
 String _conf(Confusion c) =>
-    '一致 ${(c.accuracy * 100).toStringAsFixed(1)}% (n=${c.n}) / '
+    '一致 ${percentLabel(c.accuracy)} (n=${c.n}) / '
     'プロする×判定する ${c.tt}・プロする×判定しない ${c.tf}・'
     'プロしない×判定する ${c.ft}・プロしない×判定しない ${c.ff}';
 
@@ -253,7 +255,7 @@ String renderMarkdown(BenchSummary s) {
     b.writeln(
       '| ${(i / 10).toStringAsFixed(1)}〜${((i + 1) / 10).toStringAsFixed(1)} | ${s.calibN[i]} | '
       '${(s.calibConf[i] / s.calibN[i]).toStringAsFixed(2)} | '
-      '${(s.calibHit[i] / s.calibN[i] * 100).toStringAsFixed(1)}% |',
+      '${percentLabel(s.calibHit[i] / s.calibN[i])} |',
     );
   }
   b.writeln();

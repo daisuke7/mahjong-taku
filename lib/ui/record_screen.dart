@@ -7,6 +7,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/paifu_record.dart';
 import '../engine/models.dart';
 import '../engine/yaku.dart';
 import '../engine/display_text.dart';
@@ -127,32 +128,44 @@ class _RecordSetupScreenState extends State<RecordSetupScreen> {
               style: TextStyle(color: Colors.white70, fontSize: 12),
             ),
             const SizedBox(height: 4),
-            Row(
-              children: [
-                for (var i = 0; i < 4; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _names[i],
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        labelText: seatFromChiichaLabel(i),
-                        labelStyle: const TextStyle(
-                          color: Colors.white38,
-                          fontSize: 11,
-                        ),
-                        enabledBorder: const OutlineInputBorder(
-                          borderSide: BorderSide(color: Color(0xFF2E7D32)),
-                        ),
-                        focusedBorder: const OutlineInputBorder(
-                          borderSide: BorderSide(color: Color(0xFF81C784)),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = 8.0;
+                final w = constraints.maxWidth;
+                // 狭い画面(縦持ちのスマホ・折り目の片側)では 2 列 2 段にする
+                final columns = w < 480 ? 2 : 4;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (var i = 0; i < 4; i++)
+                      SizedBox(
+                        width: (w - gap * (columns - 1)) / columns,
+                        child: TextField(
+                          controller: _names[i],
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: seatFromChiichaLabel(i),
+                            labelStyle: const TextStyle(
+                              color: Colors.white38,
+                              fontSize: 11,
+                            ),
+                            enabledBorder: const OutlineInputBorder(
+                              borderSide: BorderSide(color: Color(0xFF2E7D32)),
+                            ),
+                            focusedBorder: const OutlineInputBorder(
+                              borderSide: BorderSide(color: Color(0xFF81C784)),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                ],
-              ],
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -241,6 +254,9 @@ class _RecordSetupScreenState extends State<RecordSetupScreen> {
 }
 
 // ---------------- 記録本体 ----------------
+
+/// 未確定の牌の数「?3・伏せ2」
+String _unknownText(({int marks, int hidden}) u) => '?${u.marks}・伏せ${u.hidden}';
 
 class RecordScreen extends StatefulWidget {
   final RecordEngine engine;
@@ -402,10 +418,7 @@ class _RecordScreenState extends State<RecordScreen> {
               onPressed: () => Navigator.pop(context, o),
               child: Row(
                 children: [
-                  for (final t in [
-                    lastTile,
-                    ...o,
-                  ]..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b)))
+                  for (final t in [lastTile, ...o]..sort(Tile.compare))
                     Padding(
                       padding: const EdgeInsets.only(right: 2),
                       child: TileWidget(tile: t, width: 24),
@@ -577,7 +590,7 @@ class _RecordScreenState extends State<RecordScreen> {
                   final u = subs[i].unknownCounts;
                   final state = u.marks == 0 && u.hidden == 0
                       ? '完全'
-                      : '?${u.marks}・伏せ${u.hidden}';
+                      : _unknownText(u);
                   return Text(
                     '${eng.archives[i].label}  ($state)',
                     style: const TextStyle(color: Colors.white, fontSize: 14),
@@ -734,11 +747,11 @@ class _RecordScreenState extends State<RecordScreen> {
       final u = eng.unknownCounts;
       return u.marks == 0 && u.hidden == 0
           ? 'この局は完全に埋まっている'
-          : '河の「?」タップ / 行タップで手牌を写す(?${u.marks}・伏せ${u.hidden})';
+          : '河の「?」タップ / 行タップで手牌を写す(${_unknownText(u)})';
     }
     if (eng.phase == 'ended' && _resultHidden) {
       final u = eng.unknownCounts;
-      return '局終了 — 「?」と手牌を埋められる(?${u.marks}・伏せ${u.hidden})';
+      return '局終了 — 「?」と手牌を埋められる(${_unknownText(u)})';
     }
     if (_doraAdding) return '新しいドラ牌をタップ(放送のドラ表示と同じ牌)';
     if (_kanSelecting) return 'カンする牌をタップ';
@@ -866,7 +879,7 @@ class _RecordScreenState extends State<RecordScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${kyokuLabel(eng.roundWind, eng.kyokuNum, honba: eng.honba, alwaysHonba: true, honbaSep: ' ')} 供託${eng.sticksOnTable}'
+                      '${eng.roundHonbaLabel} 供託${eng.sticksOnTable}'
                       ' 残り${eng.wallRemaining}',
                       style: const TextStyle(
                         color: Color(0xFF81C784),
@@ -1018,7 +1031,7 @@ class _RecordScreenState extends State<RecordScreen> {
                 // 副露(コンパクト表示)
                 for (final m in s.melds) ...[
                   const SizedBox(width: 3),
-                  for (final t in m.tiles.take(m.isKan ? 4 : 3))
+                  for (final t in meldFaceTiles(m))
                     TileWidget(tile: t, width: 10),
                 ],
                 if (s.unknown > 0 || editing)
@@ -1324,7 +1337,7 @@ class _RecordScreenState extends State<RecordScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${kyokuLabel(eng.roundWind, eng.kyokuNum, honba: eng.honba, alwaysHonba: true, honbaSep: ' ')} 終了',
+                  '${eng.roundHonbaLabel} 終了',
                   style: const TextStyle(
                     color: Color(0xFF81C784),
                     fontSize: 14,
@@ -1364,9 +1377,7 @@ class _RecordScreenState extends State<RecordScreen> {
                             Text(
                               formatSignedPoints(r.scoreChanges[i], zero: '+0'),
                               style: TextStyle(
-                                color: r.scoreChanges[i] >= 0
-                                    ? const Color(0xFF81C784)
-                                    : const Color(0xFFEF9A9A),
+                                color: signColor(r.scoreChanges[i]),
                                 fontSize: 10,
                               ),
                             ),
@@ -1570,7 +1581,7 @@ class _WinFillScreenState extends State<_WinFillScreen> {
         if (_ura.length < 5) _ura.add(tile);
       } else if (_tiles.length < _capacity) {
         _tiles.add(tile);
-        _tiles.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+        _tiles.sort(Tile.compare);
       }
     });
   }

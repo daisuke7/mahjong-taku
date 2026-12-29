@@ -14,7 +14,7 @@ import 'package:mahjong_taku/paifu/replay_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles, waitUntil;
 import 'paifu_fixture.dart';
 
 /// Mリーグ牌譜ビューア: 牌譜DBの読み込みと再生。
@@ -266,24 +266,24 @@ void main() {
     final runF = session.run();
 
     // 局頭で停止: 配牌13枚・まだ第1ツモ前
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
     expect(session.latestView!.hand.length, 13);
     expect(session.latestView!.drawnTile, isNull);
     expect(session.latestView!.wallRemaining, 70);
 
     // 一手進み: Aの第1ツモ
     session.stepForward();
-    await _waitUntil(() => session.latestView?.drawnTile != null);
+    await waitUntil(() => session.latestView?.drawnTile != null);
     expect(session.latestView!.wallRemaining, 69);
     expect(session.latestView!.players[0].discards, isEmpty);
 
     // さらに一手: ツモ切りが河に乗る
     session.stepForward();
-    await _waitUntil(() => session.latestView!.players[0].discards.isNotEmpty);
+    await waitUntil(() => session.latestView!.players[0].discards.isNotEmpty);
 
     // 一手戻し: ツモ直後の状態に戻る(ポーズは維持)
     session.stepBack();
-    await _waitUntil(
+    await waitUntil(
       () =>
           session.latestView!.players[0].discards.isEmpty &&
           session.latestView?.drawnTile != null,
@@ -293,7 +293,7 @@ void main() {
 
     // もう一手戻すと局頭。第1局の局頭からはそれ以上戻らない
     session.stepBack();
-    await _waitUntil(() => session.latestView?.drawnTile == null);
+    await waitUntil(() => session.latestView?.drawnTile == null);
     expect(session.latestView!.wallRemaining, 70);
     session.stepBack();
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -319,7 +319,7 @@ void main() {
     );
     session.togglePause();
     final runF = session.run();
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
 
     // 一手ずつ最後まで送ると局結果(handEnd)で止まる
     for (var i = 0; i < 20 && session.latestView?.phase != 'handEnd'; i++) {
@@ -401,7 +401,7 @@ void main() {
     final views = <GameView>[];
     final sub = session.views.listen(views.add);
     final runF = session.run();
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
     expect(session.isTileCountFoulKyoku, isTrue);
     expect(session.enterGhost(), isFalse);
     expect(session.enterGhost(everyone: true), isFalse);
@@ -409,7 +409,7 @@ void main() {
 
     // 最初の一手が親の打牌。ツモっていないので手牌は12枚・山は70のまま
     session.stepForward();
-    await _waitUntil(() => session.latestView!.players[0].discards.isNotEmpty);
+    await waitUntil(() => session.latestView!.players[0].discards.isNotEmpty);
     expect(session.latestView!.wallRemaining, 70);
 
     // ゴーストを断られた後も、そのまま最後(試合結果)まで再生できる
@@ -434,7 +434,7 @@ void main() {
     );
     session.togglePause();
     final runF = session.run();
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
     final pausedView = session.latestView!;
 
     TurnPrompt? prompt;
@@ -447,7 +447,7 @@ void main() {
     expect(session.isSpectator, isFalse, reason: 'ゴースト中は操作UIを出す');
 
     // 突入点(局頭)からの最初の自分の手番: 記録どおり5zをツモっている
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     expect(prompt!.drawnTile, tiles('5z')[0]);
     expect(session.latestView!.players[0].name, '👻A', reason: '乗り移った席には👻が付く');
 
@@ -455,7 +455,7 @@ void main() {
     final drawn = prompt!.drawnTile!;
     prompt = null;
     session.sendTurn(TurnAction.discard(drawn));
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     expect(prompt!.drawnTile, tiles('2z')[0]);
     expect(prompt!.canTsumo, isTrue);
     final v = session.latestView!;
@@ -465,7 +465,7 @@ void main() {
 
     // ツモアガリ → エンジンが計算した局結果が表示される
     session.sendTurn(const TurnAction.tsumo());
-    await _waitUntil(() => session.latestView?.phase == 'handEnd');
+    await waitUntil(() => session.latestView?.phase == 'handEnd');
     final r = session.latestView!.handResult!;
     expect(r.type, 'win');
     expect(r.wins.single.seat, 0);
@@ -496,7 +496,7 @@ void main() {
     );
     session.togglePause();
     final runF = session.run();
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
 
     TurnPrompt? prompt;
     var autoPlay = false;
@@ -520,19 +520,19 @@ void main() {
     expect(session.enterGhost(), isTrue);
 
     // 最初の手番: 記録(5zツモ切り)から逸脱して手牌の1zを切る
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     prompt = null;
     session.sendTurn(TurnAction.discard(tiles('1z')[0]));
 
     // 流れが変わっていないので他家は記録どおり進み、次の手番が来る
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     expect(session.latestView!.players[1].riichi, isTrue);
     expect(prompt!.canTsumo, isFalse, reason: '1zを切ったのでツモれない');
 
     // 以降はツモ切りで流す。記録が尽きた席は順次CPU代行(👻)になり、局が終わる
     autoPlay = true;
     session.sendTurn(TurnAction.discard(prompt!.drawnTile!));
-    await _waitUntil(() => session.latestView?.phase == 'handEnd');
+    await waitUntil(() => session.latestView?.phase == 'handEnd');
     expect(ghosted, isNotEmpty, reason: '記録どおり打てなくなった他家に👻が付く');
 
     session.advance();
@@ -556,7 +556,7 @@ void main() {
     );
     session.togglePause();
     final runF = session.run();
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
 
     TurnPrompt? tp;
     ReactPrompt? rp;
@@ -566,7 +566,7 @@ void main() {
     expect(session.isGhostEveryone, isTrue);
 
     // A(親)の手番: 記録どおり5zをツモっている。全員に👻が付く
-    await _waitUntil(() => tp != null);
+    await waitUntil(() => tp != null);
     expect(session.latestView!.youSeat, 0);
     expect(session.latestView!.players.map((p) => p.name), [
       '👻A',
@@ -579,7 +579,7 @@ void main() {
     session.sendTurn(TurnAction.discard(tiles('5z')[0]));
 
     // Bの手番に視点が切り替わる(Bの手牌が見え、リーチも自分で選べる)
-    await _waitUntil(() => tp != null);
+    await waitUntil(() => tp != null);
     expect(session.latestView!.youSeat, 1);
     expect(session.latestView!.hand, hasLength(13));
     expect(tp!.drawnTile, tiles('7m')[0]);
@@ -588,29 +588,29 @@ void main() {
     session.sendTurn(TurnAction.discard(tiles('9p')[0], riichi: true));
 
     // Cの反応(ポンできる)に視点が切り替わる
-    await _waitUntil(() => rp != null);
+    await waitUntil(() => rp != null);
     expect(session.latestView!.youSeat, 2);
     expect(rp!.canPon, isTrue);
     rp = null;
     session.sendReact(const ReactAction.pon());
 
     // ポン後のCの打牌 → D → A のツモまで全部自分で操作する
-    await _waitUntil(() => tp != null);
+    await waitUntil(() => tp != null);
     expect(session.latestView!.youSeat, 2);
     expect(tp!.drawnTile, isNull, reason: '鳴き直後はツモなし');
     tp = null;
     session.sendTurn(TurnAction.discard(tiles('7z')[0]));
-    await _waitUntil(() => tp != null);
+    await waitUntil(() => tp != null);
     expect(session.latestView!.youSeat, 3);
     tp = null;
     session.sendTurn(
       TurnAction.discard(session.latestView!.drawnTile ?? tiles('4z')[0]),
     );
-    await _waitUntil(() => tp != null);
+    await waitUntil(() => tp != null);
     expect(session.latestView!.youSeat, 0);
     expect(tp!.canTsumo, isTrue);
     session.sendTurn(const TurnAction.tsumo());
-    await _waitUntil(() => session.latestView?.phase == 'handEnd');
+    await waitUntil(() => session.latestView?.phase == 'handEnd');
 
     // 終了で牌譜再生(観戦)に戻る
     session.advance();
@@ -638,7 +638,7 @@ void main() {
     );
     session.togglePause();
     final runF = session.run();
-    await _waitUntil(() => session.latestView?.phase == 'playing');
+    await waitUntil(() => session.latestView?.phase == 'playing');
 
     TurnPrompt? prompt;
     final subT = session.turnPrompts.listen((p) => prompt = p);
@@ -649,12 +649,12 @@ void main() {
     expect(session.ghostCompare, isNull, reason: '比較は局が終わるまで出ない');
 
     // 記録どおり打ってAのツモ和了まで進める
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     prompt = null;
     session.sendTurn(TurnAction.discard(tiles('5z')[0]));
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     session.sendTurn(const TurnAction.tsumo());
-    await _waitUntil(() => session.ghostCompare != null);
+    await waitUntil(() => session.ghostCompare != null);
 
     // 実際の結果はDB記録から(A ツモ 12000点、A +12000)
     final c = session.ghostCompare!;
@@ -672,13 +672,13 @@ void main() {
     expect(session.reenterGhost(), isTrue);
     expect(session.isGhost, isTrue);
     expect(session.ghostCompare, isNull, reason: '打ち直し中は前回の比較を消す');
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     expect(prompt!.drawnTile, tiles('5z')[0], reason: '同じ突入点(局頭)から');
     prompt = null;
     session.sendTurn(TurnAction.discard(tiles('5z')[0]));
-    await _waitUntil(() => prompt != null);
+    await waitUntil(() => prompt != null);
     session.sendTurn(const TurnAction.tsumo());
-    await _waitUntil(() => (session.ghostCompare?.trials.length ?? 0) == 2);
+    await waitUntil(() => (session.ghostCompare?.trials.length ?? 0) == 2);
     expect(
       session.ghostCompare!.trials.every((t) => t.outcome == 'win'),
       isTrue,
@@ -1135,6 +1135,24 @@ void main() {
       "40, 2, 0, 1, 0, 'x')",
     );
     raw.execute('INSERT INTO agari_yaku VALUES (994, 3, 1)');
+    // 10局目: Dが3s単騎。Cが切った3sをAがチー。DBの河の枚数(1)は鳴かれた牌を
+    // 含むので、見えている3sは1枚=残り2(副露の側でも数えると地獄に化ける)
+    raw.execute("INSERT INTO kyoku VALUES (10, 1, '1z4', 0, 0, 104)");
+    raw.execute(
+      "INSERT INTO event (id, kyoku_id, type, event_order) VALUES "
+      "(1001, 10, 'chi', 1), (1002, 10, 'reach', 2), (1003, 10, 'discard', 3)",
+    );
+    raw.execute(
+      "INSERT INTO chi_event VALUES (1001, 101, 103, '3s', '-3s2s4s')",
+    );
+    raw.execute('INSERT INTO reach_event VALUES (1002, 104, 1)');
+    raw.execute("INSERT INTO discard_event VALUES (1003, 104, '9m', 1, 0)");
+    raw.execute(
+      "INSERT INTO player_tenpai_state VALUES (1003, 104, 1, 0, '3s', '単騎')",
+    );
+    raw.execute(
+      "INSERT INTO tenpai_agari_matrix VALUES (7, 1003, 104, '3s', 3, 1, 0, 1, 1)",
+    );
     raw.close();
 
     final db = PaifuDb.open(path2);
@@ -1205,14 +1223,6 @@ void main() {
   });
 }
 
-Future<void> _waitUntil(bool Function() cond) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 10));
-  while (!cond()) {
-    if (DateTime.now().isAfter(deadline)) fail('条件が満たされない');
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
-
 // ---------------- お気に入り局 ----------------
 
 void _favoriteTests(String Function() dbPath) {
@@ -1267,10 +1277,5 @@ void _favoriteTests(String Function() dbPath) {
   });
 }
 
-Future<void> _waitPhase(ReplaySession s, String phase) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 10));
-  while (s.latestView?.phase != phase) {
-    if (DateTime.now().isAfter(deadline)) fail('phase=$phase にならない');
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
+Future<void> _waitPhase(ReplaySession s, String phase) =>
+    waitUntil(() => s.latestView?.phase == phase, reason: 'phase=$phase にならない');

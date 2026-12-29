@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/hand.dart';
@@ -242,6 +244,12 @@ void main() {
       }
     });
   }
+
+  test('早見表の連風牌の雀頭は点数計算と同じ 2 符', () {
+    final src = File('lib/ui/widgets/guidebook.dart').readAsStringSync();
+    expect(src, contains("_Cell('+2(4符にしない)')"));
+    expect(src, isNot(contains('合計4')));
+  });
 
   testWidgets('牌一覧: 読み方一覧と発音付き読み例を表示', (tester) async {
     tester.view.physicalSize = const Size(1334, 1400);

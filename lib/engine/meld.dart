@@ -3,6 +3,14 @@ library;
 
 enum MeldType { chi, pon, ankan, minkan, kakan }
 
+/// 門前か(副露が無いか、暗槓だけ)。
+bool isMenzenWith(Iterable<Meld> melds) => melds.every((m) => m.keepsConcealed);
+
+/// 副露に含まれる牌(暗槓の4枚も含む)。
+List<int> meldTilesOf(Iterable<Meld> melds) => [
+  for (final m in melds) ...m.tiles,
+];
+
 class Meld {
   final MeldType type;
 

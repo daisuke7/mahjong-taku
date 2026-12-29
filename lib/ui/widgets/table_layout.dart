@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'table_widgets.dart' show CenterPanel;
 import 'tile_widget.dart';
 
 /// 卓の構成。縦横比で決める(端末の向きでは決めない。iPhone Duo の内側画面や
@@ -93,6 +94,9 @@ const double minHandTileWidth = 24;
 /// [伏せ牌 1.4] + [河 4 段 5.8] + [中央 8.0] + [河 5.8] + [伏せ牌 1.4] + 余白。
 const double portraitTableUnits = 23;
 
+/// 上家・下家が画面の端から占める奥行き(河の牌幅の何倍か)。伏せ牌と河 4 段。
+const double sideSeatUnits = 7.2;
+
 /// 縦長の中央パネル幅(河の牌幅の何倍か)。上家・下家の河(4 段で奥行き 7.2)を
 /// 左右に置いた残り 8.6 に収める。
 const double portraitCenterUnits = 8.4;
@@ -116,10 +120,14 @@ const double edgeHandRight = 12;
 /// 6 × 1.055 + 0.4 + 1 = 7.73 に余白を足す。
 const double foldedHandUnits = 7.9;
 
+/// 他家の手牌を折り目の左右に分けたとき、片側に取る牌の数(6 枚 + ツモ牌 = 7.6)。
+const double foldedBacksUnits = 7.7;
+
 /// [size](安全領域を除いた描画領域)から卓の寸法を決める。
 ///
-/// - [fold]: 半開きの折り目(描画領域の座標)。横長では縦の折り目、縦長では横の
-///   折り目だけを避ける。
+/// - [fold]: 半開きの折り目(描画領域の座標)。避けるときは縦横比より折り目の向きを
+///   優先し、縦の折り目なら横長、横の折り目なら縦長の構成にする(Android には、
+///   縦長の画面に縦の折り目が入る端末がある)。
 /// - [rightInset]: [size] の右外にある安全領域の余白の幅。
 /// - [topBand]: 縦長で卓の上に確保する帯(閉じる・成績表などのボタン)の高さ。
 /// - [bottomBand]: 手牌とは別に、画面下端に確保する帯の高さ(読みクイズの解答バーなど)。
@@ -134,13 +142,27 @@ TableLayout tableLayoutOf(
   double rightInset = 0,
   Rect? fold,
 }) {
+  // 縦長で、操作ボタンと自分の副露を置く帯の高さ
+  double stripOf(double riverW) => hasHand ? max(56.0, riverW * 0.9 * 1.8) : 0;
+
   final w = size.width;
   final h = size.height;
-  if (!isPortraitSize(size)) {
-    // 縦に走る折り目。左右とも卓の半分として使える幅があるときだけ避ける
-    final f = fold != null && isVerticalFold(fold) ? fold : null;
-    final half = f == null ? 0.0 : min(f.left, w - f.right);
-    final avoid = half > w * 0.25;
+  // 縦に走る折り目。左右とも卓の半分として使える幅があるときだけ避ける
+  final f = fold != null && isVerticalFold(fold) ? fold : null;
+  final half = f == null ? 0.0 : min(f.left, w - f.right);
+  final avoid = half > w * 0.25;
+  TableLayout landscape() {
+    var riverW = h / 24;
+    var centerScale = min(w * 0.36, h * 0.58);
+    if (avoid) {
+      // 折り目の左に、上家(伏せ牌と河 4 段)とパネルの左側を並べる。正方形に近い
+      // 画面では入りきらないので、両方を同じ割合で縮める(8 = 端と間の余白)
+      final need =
+          riverW * sideSeatUnits + centerScale * CenterPanel.leftPartRatio;
+      final k = min(1.0, (half - 8) / need);
+      riverW *= k;
+      centerScale *= k;
+    }
     final handW = !hasHand
         ? 0.0
         : avoid
@@ -148,8 +170,8 @@ TableLayout tableLayoutOf(
         : min(w / 16.2, h / 6.2);
     return TableLayout(
       orientation: TableOrientation.landscape,
-      riverW: h / 24,
-      centerScale: min(w * 0.36, h * 0.58),
+      riverW: riverW,
+      centerScale: centerScale,
       handW: handW,
       tableRect: Rect.fromLTWH(0, 0, w, h),
       stripH: 0,
@@ -161,22 +183,24 @@ TableLayout tableLayoutOf(
     );
   }
 
+  final horizontalFold = fold != null && !isVerticalFold(fold);
+  if (avoid || (!isPortraitSize(size) && !horizontalFold)) return landscape();
+
   final extendHand = hasHand && rightInset >= minUsableRightInset;
   final handLeft = extendHand ? edgeHandLeft : 0.0;
   final handRight = extendHand ? edgeHandRight - rightInset : 0.0;
   final handW = hasHand ? (w - handLeft - handRight) / portraitHandUnits : 0.0;
   final handBlock = hasHand ? handW * TileWidget.aspect + 8 : 0.0;
   // 横に走る折り目: 卓の中心を折り目に合わせ、折り目の幅だけ縦に伸ばす
-  if (fold != null && !isVerticalFold(fold)) {
+  if (horizontalFold) {
     final gap = fold.height;
     double halfOf(double strip) => min(
       fold.top - topBand,
       h - bottomBand - strip - handBlock - 8 - fold.bottom,
     );
-    double strip0(double riverW) => hasHand ? max(56.0, riverW * 0.9 * 1.8) : 0;
-    final strip = strip0(w / portraitTableUnits);
+    final strip = stripOf(w / portraitTableUnits);
     final side = min(w, halfOf(strip) * 2);
-    if (side > w * 0.5) {
+    if (side > min(w, h) * 0.5) {
       final riverW = side / portraitTableUnits;
       final rect = Rect.fromLTWH(
         (w - side) / 2,
@@ -201,9 +225,9 @@ TableLayout tableLayoutOf(
       );
     }
   }
+  if (!isPortraitSize(size)) return landscape();
   // 帯は「操作ボタン(高さ約 44)」と「自分の副露(加槓は横向き 2 枚重ね)」の高い方。
   // 副露の大きさは河の牌幅に依存するので、仮の一辺で一度求めてから決め直す。
-  double stripOf(double riverW) => hasHand ? max(56.0, riverW * 0.9 * 1.8) : 0;
   double availOf(double strip) =>
       max(0.0, h - topBand - bottomBand - strip - handBlock - 8);
   var strip = stripOf(min(w, availOf(56)) / portraitTableUnits);

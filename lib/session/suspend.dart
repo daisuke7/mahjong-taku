@@ -13,6 +13,9 @@ import '../engine/resume.dart';
 /// (suspend_tile_codec.dart。読み込みは両表記対応なので rev1 もそのまま読める)
 const int suspendDataRevision = 2;
 
+/// 保存データのリビジョン(rev導入前の保存データは1扱い)
+int revisionOf(Map<String, dynamic> json) => json['rev'] as int? ?? 1;
+
 /// ホスト側に保存する復帰情報一式。
 /// エンジンの復元データに加えて、復帰ロビーを立て直すための部屋情報を持つ。
 class SuspendedHostGame {
@@ -97,7 +100,7 @@ class SuspendedHostGame {
         guestNames: (json['guests'] as List).cast<String>(),
         engine: (json['engine'] as Map).cast<String, dynamic>(),
         savedAt: DateTime.parse(json['savedAt'] as String),
-        revision: json['rev'] as int? ?? 1, // rev導入前の保存データは1扱い
+        revision: revisionOf(json),
         watchName: json['watch'] as String?,
         paifuGameId: json['paifuGameId'] as String?,
       );
@@ -135,6 +138,6 @@ class SuspendedGuestGame {
         roomName: json['room'] as String,
         playerName: json['name'] as String,
         savedAt: DateTime.parse(json['savedAt'] as String),
-        revision: json['rev'] as int? ?? 1, // rev導入前の保存データは1扱い
+        revision: revisionOf(json),
       );
 }

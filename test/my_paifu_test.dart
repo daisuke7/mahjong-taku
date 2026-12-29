@@ -14,7 +14,7 @@ import 'package:mahjong_taku/paifu/my_paifu_source.dart';
 import 'package:mahjong_taku/paifu/my_paifu_store.dart';
 import 'package:mahjong_taku/paifu/replay_session.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles, waitUntil;
 
 /// 自分の対局の牌譜保存(提案3):
 /// エンジンの牌譜レコーダ → MyPaifuStore(JSON) → MyPaifuSource →
@@ -258,7 +258,7 @@ void main() {
     final views = <GameView>[];
     final sub = session.views.listen(views.add);
     unawaited(session.run());
-    await _waitUntil(() => session.latestView?.phase == 'gameEnd');
+    await waitUntil(() => session.latestView?.phase == 'gameEnd');
     final end = session.latestView!;
     expect(end.gameResult, isNotNull);
     expect(end.scores, engine.scores);
@@ -313,12 +313,4 @@ void main() {
     expect(file.existsSync(), isTrue);
     expect(jsonDecode(file.readAsStringSync()), isA<Map<String, dynamic>>());
   });
-}
-
-Future<void> _waitUntil(bool Function() cond) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
-  while (!cond()) {
-    if (DateTime.now().isAfter(deadline)) fail('条件が満たされない');
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
 }

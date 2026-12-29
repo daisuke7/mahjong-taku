@@ -7,11 +7,11 @@ import '../engine/models.dart';
 import '../engine/tile.dart';
 import '../paifu/paifu_db.dart';
 import '../paifu/paifu_store.dart';
-import '../paifu/replay_session.dart';
 import '../paifu/yomi_quiz.dart';
-import 'game_screen.dart';
+import 'replay_launcher.dart';
 import 'widgets/fold.dart';
 import 'widgets/fold_layout.dart';
+import 'widgets/menu_button.dart';
 import 'widgets/result_overlay.dart';
 import 'widgets/table_layout.dart';
 import 'widgets/table_widgets.dart';
@@ -207,40 +207,44 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
         builder: (ctx, setLocal) => AlertDialog(
           title: Text('${_problem!.names[seat]} の待ち牌は?'),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final row in const [
-                  [0, 1, 2, 3, 4, 5, 6, 7, 8],
-                  [9, 10, 11, 12, 13, 14, 15, 16, 17],
-                  [18, 19, 20, 21, 22, 23, 24, 25, 26],
-                  [27, 28, 29, 30, 31, 32, 33],
-                ])
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final t in row)
-                        InkWell(
-                          onTap: () => setLocal(() {
-                            if (!sel.remove(t)) sel.add(t);
-                          }),
-                          child: Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(
-                                color: sel.contains(t)
-                                    ? const Color(0xFFFFC400)
-                                    : Colors.transparent,
-                                width: 2,
+            // 9 列が入らない幅(縦持ちのスマホ・折り目の片側)では縮める
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final row in const [
+                    [0, 1, 2, 3, 4, 5, 6, 7, 8],
+                    [9, 10, 11, 12, 13, 14, 15, 16, 17],
+                    [18, 19, 20, 21, 22, 23, 24, 25, 26],
+                    [27, 28, 29, 30, 31, 32, 33],
+                  ])
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final t in row)
+                          InkWell(
+                            onTap: () => setLocal(() {
+                              if (!sel.remove(t)) sel.add(t);
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(
+                                  color: sel.contains(t)
+                                      ? const Color(0xFFFFC400)
+                                      : Colors.transparent,
+                                  width: 2,
+                                ),
                               ),
+                              child: TileWidget(tile: t, width: 26),
                             ),
-                            child: TileWidget(tile: t, width: 26),
                           ),
-                        ),
-                    ],
-                  ),
-              ],
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -274,24 +278,13 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
       ),
     );
     if (seat == null || !mounted) return;
-    // 再生セッションは自前のDB接続を持つ(クイズ用と寿命を分ける)
-    final f = await PaifuStore.dbFile();
-    final session = ReplaySession(
-      db: PaifuDb.open(f.path),
+    await openDbReplay(
+      context,
       gameId: p.gameId,
       youSeat: seat,
       matchLabel: p.sourceLabel,
       mLeagueGameId: p.mLeagueGameId,
       startKyoku: p.kyokuIndex,
-    );
-    unawaited(session.run());
-    if (!mounted) {
-      await session.dispose();
-      return;
-    }
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => GameScreen(session: session)),
     );
   }
 
@@ -360,63 +353,30 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
               );
               final riverW = lay.riverW;
 
-              Widget seatArea(int seat) => SeatArea(
-                player: view.players[seat],
-                seat: seat,
-                riverTileWidth: riverW,
-                showHiddenHand: true,
-                doraKinds: doraKinds,
-                revealHand: _revealed ? p.hands[seat] : null,
-                // 横長では手前と対面、縦長では左右の席を折り目が横切る
-                foldGap: lay.isPortrait == seat.isOdd ? lay.foldGap : 0,
-              );
-
               return Stack(
                 children: [
-                  // 卓(横長では画面全体、縦長では上部の正方形)
+                  // 卓(横長では画面全体、縦長では上部の正方形)。河や開いた手牌で
+                  // 縦に伸びても、中央の列を縮小して解答バーの上に必ず収める
                   Positioned.fromRect(
                     rect: lay.tableRect,
-                    child: Stack(
-                      children: [
-                        // 左(席3)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: RotatedBox(
-                              quarterTurns: 1,
-                              child: seatArea(3),
-                            ),
-                          ),
-                        ),
-                        // 右(席1)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: RotatedBox(
-                              quarterTurns: 3,
-                              child: seatArea(1),
-                            ),
-                          ),
-                        ),
-                        // 中央: 対面の河 → パネル → 手前の河。河や開いた手牌で
-                        // 縦に伸びても、セットごと縮小して解答バーの上に必ず収める
-                        Positioned.fill(
-                          child: CenterStack(
-                            lay: lay,
-                            shrink: true,
-                            bottom: lay.isPortrait ? 0 : barH,
-                            across: seatArea(2),
-                            mine: seatArea(0),
-                            panel: (part) => CenterPanel(
-                              view: view,
-                              scale: lay.centerScale,
-                              part: part,
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: TableSeats(
+                      lay: lay,
+                      shrink: true,
+                      bottom: lay.isPortrait ? 0 : barH,
+                      seat: (seat, foldGap) => SeatArea(
+                        player: view.players[seat],
+                        seat: seat,
+                        riverTileWidth: riverW,
+                        showHiddenHand: true,
+                        doraKinds: doraKinds,
+                        revealHand: _revealed ? p.hands[seat] : null,
+                        foldGap: foldGap,
+                      ),
+                      panel: (part) => CenterPanel(
+                        view: view,
+                        scale: lay.centerScale,
+                        part: part,
+                      ),
                     ),
                   ),
                   // 解答バー(狭い画面ではバーごと縮小して横あふれを防ぐ)
@@ -555,41 +515,10 @@ class _YomiQuizScreenState extends State<YomiQuizScreen> {
                 alignment: WrapAlignment.center,
                 children: [
                   for (final level in YomiQuizLevel.values)
-                    SizedBox(
-                      width: 200,
-                      height: 92,
-                      child: FilledButton.tonal(
-                        onPressed: () => _pickLevel(level),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF1B4D2B),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: const BorderSide(color: Color(0xFF2E7D32)),
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              level.label,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              level.description,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    MenuButton(
+                      label: level.label,
+                      subtitle: level.description,
+                      onTap: () => _pickLevel(level),
                     ),
                 ],
               ),

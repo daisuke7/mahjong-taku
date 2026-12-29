@@ -3,6 +3,8 @@ import 'package:mahjong_taku/engine/ai.dart';
 import 'package:mahjong_taku/engine/game_engine.dart';
 import 'package:mahjong_taku/engine/models.dart';
 
+import 'helpers.dart' show RecordingAgent;
+
 /// 打牌が「ツモ切り(引いた牌をそのまま切る)」か「手出し」かを
 /// `DiscardInfo.tsumogiri` に正しく記録しているか。
 ///
@@ -62,20 +64,6 @@ class _TedashiOfDuplicate extends CpuAgent {
   }
 }
 
-class _Recorder implements PlayerAgent {
-  final List<GameView> views = [];
-  @override
-  void onView(GameView view) => views.add(view);
-  @override
-  Future<TurnAction> onTurn(TurnPrompt prompt) async =>
-      TurnAction.discard(prompt.drawnTile ?? 0);
-  @override
-  Future<ReactAction> onReact(ReactPrompt prompt) async =>
-      const ReactAction.pass();
-  @override
-  void onEmote(int seat, int emoji) {}
-}
-
 Future<GameView> _finalView(PlayerAgent Function(int) makeCpu, int seed) async {
   final engine = GameEngine(
     config: const GameConfig(rounds: 1),
@@ -85,7 +73,7 @@ Future<GameView> _finalView(PlayerAgent Function(int) makeCpu, int seed) async {
     autoPlayDelayMs: 0,
     seed: seed,
   );
-  final rec = _Recorder();
+  final rec = RecordingAgent();
   engine.setAgent(0, rec);
   for (var i = 1; i < 4; i++) {
     engine.setAgent(i, makeCpu(seed * 10 + i));
@@ -140,7 +128,7 @@ void main() {
         autoPlayDelayMs: 0,
         seed: seed,
       );
-      final rec = _Recorder();
+      final rec = RecordingAgent();
       engine.setAgent(0, rec);
       final cpus = [
         for (var i = 1; i < 4; i++) _TedashiOfDuplicate(seed: seed * 10 + i),

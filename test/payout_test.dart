@@ -4,7 +4,7 @@ import 'package:mahjong_taku/engine/payout.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 import 'package:mahjong_taku/engine/yaku.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// 対戦・記録エンジンで共有する点数移動・状況判定の純粋関数(payout.dart)。
 /// 両エンジンの既存テストが結合面を検証するので、ここでは関数単体の

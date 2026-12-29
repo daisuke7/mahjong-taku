@@ -10,9 +10,14 @@ import 'scroll_hint.dart';
 import 'table_layout.dart';
 import 'tile_widget.dart';
 
-/// ツモ時のアドバイス表示
-void showAdviceDialog(BuildContext context, GameView view) {
-  final report = buildAdvice(view);
+/// ツモ時・鳴いた直後のアドバイス表示。[forbidden] は喰い替えで切れない牌種
+/// (渡し忘れると反則になる牌を勧めるので必須)。
+void showAdviceDialog(
+  BuildContext context,
+  GameView view, {
+  required List<int> forbidden,
+}) {
+  final report = buildAdvice(view, forbidden: forbidden);
   showDialog<void>(
     context: context,
     builder: (ctx) {
@@ -63,7 +68,12 @@ void showAdviceDialog(BuildContext context, GameView view) {
                     const Color(0xFFFF8A65),
                   ),
                   Text(
-                    report.shanten <= 0 ? 'テンパイ!' : '${report.shanten}シャンテン',
+                    report.shanten > 0
+                        ? '${report.shanten}シャンテン'
+                        : report.waits.isNotEmpty
+                        ? 'テンパイ!'
+                        // Mリーグの聴牌定義では聴牌と認められない
+                        : 'ノーテン(アガリ牌を自分で使い切っています)',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 16,

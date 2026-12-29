@@ -7,11 +7,13 @@
 /// 影響させない(すべて握りつぶす)。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../engine/game_engine.dart';
 import '../engine/paifu_record.dart';
 import 'own_paifu_format.dart';
 import 'own_paifu_files.dart';
@@ -158,9 +160,13 @@ class MyPaifuStore implements PaifuRecorder {
       Features.localFiles ? _load(id) : Future.value(null);
 
   static Future<void> deleteGame(String id) async {
-    try {
-      final f = await _file(id);
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
+    if (Features.localFiles) await deleteOwnPaifu(await _file(id));
   }
+}
+
+/// 牌譜を [paifuGameId] の試合(null なら新しい試合)に記録しながら対局を始める。
+void runWithPaifu(GameEngine engine, {String? paifuGameId}) {
+  MyPaifuStore.instance.reopen(paifuGameId);
+  engine.paifuRecorder = MyPaifuStore.instance;
+  unawaited(engine.run());
 }

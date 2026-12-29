@@ -17,7 +17,6 @@ import 'dart:math';
 import '../engine/hand.dart';
 import '../engine/meld.dart';
 import '../engine/models.dart';
-import '../engine/score.dart';
 import 'kyoku_state.dart';
 import 'paifu_db.dart';
 
@@ -200,7 +199,7 @@ YomiQuizProblem? buildYomiQuizProblem({
   for (var s = 0; s < 4; s++) {
     final meldCount = ks.melds[s].length;
     final counts = toCounts(ks.hands[s]);
-    final meldCounts = toCounts([for (final m in ks.melds[s]) ...m.tiles]);
+    final meldCounts = toCounts(meldTilesOf(ks.melds[s]));
     final sh = calcShanten(counts, meldCount: meldCount);
     final w = calcLiveWaits(counts, meldCounts, meldCount: meldCount);
     if (cutoffDiscards == 0) {
@@ -277,14 +276,7 @@ class YomiQuizDeck {
     final i = kyokus.indexWhere((k) => k.id == entry.kyokuId);
     if (i < 0) return null;
     final seatOf = {for (var s = 0; s < 4; s++) players[s].id: s};
-    final startScores = i == 0
-        ? List.filled(4, mleagueStartScore)
-        : () {
-            final byPlayer = db.kyokuEndScores(kyokus[i - 1].id);
-            return [
-              for (final p in players) byPlayer[p.id] ?? mleagueStartScore,
-            ];
-          }();
+    final startScores = kyokuStartScores(db, players, kyokus, i);
     final game = db.gameById(entry.gameId);
     // 出典: 例 '2025-10-01 第1試合(A卓)'(卓名は2卓開催日のみ。表記は matchLabelOf で共通)
     final p = buildYomiQuizProblem(
@@ -295,11 +287,9 @@ class YomiQuizDeck {
       startScores: startScores,
       sourceLabel: game == null
           ? ''
-          : matchLabelOf(
-              matchNumber: game.matchNumber,
-              tableLetter: game.tableLetter,
+          : game.label(
               showTable: db.hasMultipleTables(game.date),
-              date: game.date,
+              withDate: true,
             ),
       gameId: entry.gameId,
       kyokuIndex: i,

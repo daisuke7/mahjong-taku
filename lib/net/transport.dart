@@ -27,6 +27,25 @@ abstract class MessageChannel {
   Future<void> close();
 }
 
+/// この端末では使えない経路に出す文言
+const String linkUnsupported = 'この端末では利用できません';
+
+/// 経路の待ち受け・探索を始める。失敗理由を文字列で返す(null なら成功)。
+/// 予期しない例外は、原因が画面で分かるよう例外文を添える(2026-11-09 の
+/// iOS の BLE 不具合は、例外文が無くて原因を追えなかった)。
+Future<String?> startLink(
+  String label, {
+  required bool supported,
+  required Future<String?> Function() start,
+}) async {
+  if (!supported) return linkUnsupported;
+  try {
+    return await start();
+  } catch (e) {
+    return '$label を開始できませんでした: $e';
+  }
+}
+
 /// WebSocket リンク(LAN・テザリング経由)。バイナリフレームで運ぶ。
 /// 宣言: 上限なし・圧縮なし・バイナリ可
 class WsLink implements ByteLink {

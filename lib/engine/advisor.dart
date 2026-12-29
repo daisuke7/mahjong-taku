@@ -110,7 +110,7 @@ class WaitOption {
   final Map<int, int> remaining;
 
   /// 待ち牌の残り合計枚数
-  int get total => remaining.values.fold(0, (a, b) => a + b);
+  int get total => ukeireTotal(remaining);
 
   const WaitOption({
     this.discard,
@@ -168,7 +168,7 @@ class UkeireOption {
   final Map<int, int> remaining;
 
   /// 受け入れ合計枚数
-  int get total => remaining.values.fold(0, (a, b) => a + b);
+  int get total => ukeireTotal(remaining);
 
   const UkeireOption({
     required this.discard,
@@ -203,6 +203,30 @@ Map<int, int> ukeireMap(
   }
   return out;
 }
+
+/// [hand14] から [discard] を切った後のシャンテン数と受け入れ。
+/// 残り枚数は切る前の手([hand14])から数える(切った牌は自分に見えている)。
+({int shanten, Map<int, int> ukeire}) ukeireAfterDiscard(
+  GameView? view,
+  List<int> hand14,
+  int discard, {
+  required int meldCount,
+}) {
+  final counts = toCounts(hand14)..[Tile.normalize(discard)] -= 1;
+  final shanten = calcShanten(counts, meldCount: meldCount);
+  return (
+    shanten: shanten,
+    ukeire: ukeireMap(
+      counts,
+      meldCount: meldCount,
+      shanten: shanten,
+      remainingOf: (k) => remainingOf(k, view, hand14),
+    ),
+  );
+}
+
+/// 受け入れの合計枚数。
+int ukeireTotal(Map<int, int> ukeire) => ukeire.values.fold(0, (a, b) => a + b);
 
 /// 牌種 [kind] の「くっつき見込み」(受け枚数が同率のときのタイブレーク)。
 /// その牌の周辺ツモ(対子化と同色±2)の残り枚数を距離で重み付けした合計。
@@ -281,7 +305,7 @@ void _breakUkeireTies(GameView view, List<int> hand14, List<UkeireOption> out) {
           if (ds != 0) return ds;
           final dv = keep[ka]! - keep[kb]!; // 価値の低い方を先に切る
           if (dv != 0) return dv;
-          return Tile.sortKey(a.discard) - Tile.sortKey(b.discard);
+          return Tile.compare(a.discard, b.discard);
         });
       out.setRange(i, j, sub);
     }
@@ -293,6 +317,7 @@ void _breakUkeireTies(GameView view, List<int> hand14, List<UkeireOption> out) {
 // ので、同じ GameView への結果を持ち回す。GameView はエンジンイベント
 // ごとに作り直されるので identical で十分。
 GameView? _ukeireCacheView;
+List<int> _ukeireCacheForbidden = const [];
 List<UkeireOption>? _ukeireCache;
 
 /// 1シャンテン以上の手のウケ一覧。**最良シャンテンを保つ打牌だけ**を
@@ -300,23 +325,26 @@ List<UkeireOption>? _ukeireCache;
 /// 受け枚数が同率なら くっつき見込み → 残す価値(ドラ・赤・役牌・中寄り)
 /// の順で決める。
 /// テンパイ([tenpaiWaits] の担当)・リーチ中・打牌選択の無い形なら空。
-List<UkeireOption> ukeireOptions(GameView view) {
+/// [forbidden] は喰い替えで切れない牌種。最良シャンテンも残りの牌だけで決める。
+List<UkeireOption> ukeireOptions(
+  GameView view, {
+  List<int> forbidden = const [],
+}) {
   final hand = [...view.hand, ?view.drawnTile];
   if (hand.length % 3 != 2) return const [];
   final me = view.players[view.youSeat];
   if (me.riichi) return const []; // ツモ切りしか選べない
-  if (identical(view, _ukeireCacheView)) return _ukeireCache!;
+  if (identical(view, _ukeireCacheView) &&
+      forbidden.length == _ukeireCacheForbidden.length &&
+      forbidden.every(_ukeireCacheForbidden.contains)) {
+    return _ukeireCache!;
+  }
   final meldCount = me.melds.length;
 
   // 切る牌の代表 raw(赤より通常牌を優先して赤温存を勧める)
-  final rawOf = <int, int>{};
-  for (final t in hand) {
-    final k = Tile.normalize(t);
-    final cur = rawOf[k];
-    if (cur == null || (Tile.isRed(cur) && !Tile.isRed(t))) rawOf[k] = t;
-  }
+  final rawOf = Tile.representatives(hand);
 
-  final kinds = hand.map(Tile.normalize).toSet();
+  final kinds = hand.map(Tile.normalize).toSet()..removeAll(forbidden);
   final shantens = <int, int>{};
   var best = 99;
   for (final k in kinds) {
@@ -330,13 +358,7 @@ List<UkeireOption> ukeireOptions(GameView view) {
   final out = <UkeireOption>[];
   for (final k in kinds) {
     if (shantens[k] != best) continue;
-    final counts = toCounts(hand)..[k] -= 1;
-    final map = ukeireMap(
-      counts,
-      meldCount: meldCount,
-      shanten: best,
-      remainingOf: (t) => remainingOf(t, view, hand),
-    );
+    final map = ukeireAfterDiscard(view, hand, k, meldCount: meldCount).ukeire;
     final sorted = map.keys.toList()
       ..sort((a, b) {
         final d = map[b]! - map[a]!; // 残り多い順
@@ -346,10 +368,11 @@ List<UkeireOption> ukeireOptions(GameView view) {
   }
   out.sort((a, b) {
     final d = b.total - a.total; // 受け広い順
-    return d != 0 ? d : Tile.sortKey(a.discard) - Tile.sortKey(b.discard);
+    return d != 0 ? d : Tile.compare(a.discard, b.discard);
   });
   _breakUkeireTies(view, hand, out);
   _ukeireCacheView = view;
+  _ukeireCacheForbidden = forbidden;
   _ukeireCache = out;
   return out;
 }
@@ -359,10 +382,11 @@ List<UkeireOption> ukeireOptions(GameView view) {
 /// テンパイなら待ちが最も広い打牌([tenpaiWaits] の先頭)。
 /// 該当なし(リーチ中・打牌選択の無い形)は null。
 /// リーチ宣言の選択中などの抑制は呼び出し側(UI)が行う。
-int? attackGlowTile(GameView view) {
-  final ukeire = ukeireOptions(view);
+/// 喰い替えで切れない牌([forbidden])は勧めず、切れる牌の中の最善を返す。
+int? attackGlowTile(GameView view, {List<int> forbidden = const []}) {
+  final ukeire = ukeireOptions(view, forbidden: forbidden);
   if (ukeire.isNotEmpty) return ukeire.first.discard;
-  for (final o in tenpaiWaits(view)) {
+  for (final o in tenpaiWaits(view, forbidden: forbidden)) {
     if (o.discard != null) return o.discard;
   }
   return null;
@@ -374,11 +398,12 @@ int? attackGlowTile(GameView view) {
 /// 並べて返す(切る牌で待ちが変わるため)。3n+1枚(鳴き直後など)なら打牌の選択が
 /// 無いので、`discard == null` の要素を1つだけ返す。
 /// 待ちは Mリーグの聴牌定義に沿う `calcLiveWaits`(自分で4枚使い切った待ちは除く)。
-List<WaitOption> tenpaiWaits(GameView view) {
+/// 喰い替えで切れない牌([forbidden])を切る形は含めない。
+List<WaitOption> tenpaiWaits(GameView view, {List<int> forbidden = const []}) {
   final hand = [...view.hand, ?view.drawnTile];
   final me = view.players[view.youSeat];
   final meldCount = me.melds.length;
-  final meldCounts = toCounts([for (final m in me.melds) ...m.tiles]);
+  final meldCounts = toCounts(meldTilesOf(me.melds));
 
   WaitOption? optFor(int? discard, List<int> counts) {
     final waits = calcLiveWaits(counts, meldCounts, meldCount: meldCount);
@@ -398,13 +423,11 @@ List<WaitOption> tenpaiWaits(GameView view) {
   }
 
   // 打牌前: 牌種ごとに1つ切って、テンパイを保つものを列挙。
-  // 切る牌の代表 raw は手牌中の実物(赤牌が絡んでも TileWidget が正しく描ける)。
-  final rawOf = <int, int>{};
-  for (final t in hand) {
-    rawOf.putIfAbsent(Tile.normalize(t), () => t);
-  }
+  // 切る牌の代表 raw は手牌中の実物(赤と通常があれば通常。ukeireOptions と同じ)。
+  final rawOf = Tile.representatives(hand);
   final out = <WaitOption>[];
   for (final kind in hand.map(Tile.normalize).toSet()) {
+    if (forbidden.contains(kind)) continue;
     final counts = toCounts(hand)..[kind] -= 1;
     final o = optFor(rawOf[kind], counts);
     if (o != null) out.add(o);
@@ -421,36 +444,43 @@ List<WaitOption> tenpaiWaits(GameView view) {
     if (d != 0) return d;
     final dv = valueOf(b) - valueOf(a);
     if (dv != 0) return dv;
-    return Tile.sortKey(a.discard!) - Tile.sortKey(b.discard!);
+    return Tile.compare(a.discard!, b.discard!);
   });
   return out;
 }
+
+/// 自分が [winTile] でロンしたときの点数(役が付かなければ null)。
+WinScore? _ronScoreOf(
+  GameView view,
+  List<int> concealed13,
+  int winTile, {
+  required bool riichi,
+}) => evaluateWin(
+  WinContext(
+    concealed: [...concealed13, winTile],
+    melds: view.players[view.youSeat].melds,
+    winTile: winTile,
+    isTsumo: false,
+    isRiichi: riichi,
+    seatWind: view.seatWind(view.youSeat),
+    roundWind: view.roundWind,
+    doraIndicators: view.doraIndicators,
+  ),
+);
 
 /// 待ちの打点期待: 各待ち牌でロン和了したときの点数感(飜×100+符)を
 /// 残り枚数で重み付けした合計。門前ならリーチを見込む。役の付かない待ちは
 /// 和了れない(0)ので自然と大きく割り引かれる。
 int _waitValue(GameView view, List<int> hand14, WaitOption o) {
   final me = view.players[view.youSeat];
-  final menzen = me.melds.every((m) => m.keepsConcealed);
+  final menzen = isMenzenWith(me.melds);
   final concealed13 = [...hand14];
   if (o.discard != null) concealed13.remove(o.discard);
   var v = 0;
   for (final w in o.tiles) {
-    final ws = evaluateWin(
-      WinContext(
-        concealed: [...concealed13, w],
-        melds: me.melds,
-        winTile: w,
-        isTsumo: false,
-        isRiichi: menzen,
-        seatWind: view.seatWind(view.youSeat),
-        roundWind: view.roundWind,
-        doraIndicators: view.doraIndicators,
-      ),
-    );
+    final ws = _ronScoreOf(view, concealed13, w, riichi: menzen);
     if (ws == null) continue;
-    final han = ws.isYakuman ? 13 * ws.yakuman : ws.han;
-    v += o.remaining[w]! * (han * 100 + ws.fu);
+    v += o.remaining[w]! * (ws.recordHan * 100 + ws.fu);
   }
   return v;
 }
@@ -481,7 +511,7 @@ class DamaInfo {
 DamaInfo damaInfo(GameView view, List<int> hand14, int discard) {
   final me = view.players[view.youSeat];
   final concealed13 = [...hand14]..remove(discard);
-  final meldCounts = toCounts([for (final m in me.melds) ...m.tiles]);
+  final meldCounts = toCounts(meldTilesOf(me.melds));
   final waits = calcLiveWaits(
     toCounts(concealed13),
     meldCounts,
@@ -491,17 +521,7 @@ DamaInfo damaInfo(GameView view, List<int> hand14, int discard) {
   for (final w in waits) {
     final n = remainingOf(w, view, hand14);
     total += n;
-    final ws = evaluateWin(
-      WinContext(
-        concealed: [...concealed13, w],
-        melds: me.melds,
-        winTile: w,
-        isTsumo: false,
-        seatWind: view.seatWind(view.youSeat),
-        roundWind: view.roundWind,
-        doraIndicators: view.doraIndicators,
-      ),
-    );
+    final ws = _ronScoreOf(view, concealed13, w, riichi: false);
     if (ws == null) continue;
     withYaku += n;
     final pts = calcPayment(
@@ -520,15 +540,24 @@ DamaInfo damaInfo(GameView view, List<int> hand14, int discard) {
   );
 }
 
+/// リーチしている他家の席。
+List<int> riichiOpponents(GameView view) => [
+  for (var s = 0; s < 4; s++)
+    if (s != view.youSeat && view.players[s].riichi) s,
+];
+
+/// 副露に含まれる数牌の色(字牌は数えない)。染め手の読みに使う。
+Set<int> _meldSuits(Iterable<Meld> melds) => {
+  for (final m in melds)
+    for (final t in m.tiles)
+      if (!Tile.isHonor(t)) Tile.suit(t),
+};
+
 /// 手牌のうち、**リーチしている他家全員に100%通る現物**の牌種(正規化済)。
 /// リーチ者がいなければ空。手牌の現物ハイライト(青)に使う。
 /// 守備アドバイスの genbutsuKinds と同じ基準(safetyVs >= 100)。
 Set<int> genbutsuInHand(GameView view) {
-  final me = view.youSeat;
-  final riichiSeats = [
-    for (var i = 0; i < 4; i++)
-      if (i != me && view.players[i].riichi) i,
-  ];
+  final riichiSeats = riichiOpponents(view);
   if (riichiSeats.isEmpty) return const {};
   final hand = [...view.hand, ?view.drawnTile];
   final out = <int>{};
@@ -574,15 +603,11 @@ int? attackDiscard(GameView view, {List<int> forbidden = const []}) {
   if (hand.length % 3 != 2) return null; // 打牌の選択場面でない
   final me = view.players[view.youSeat];
   final meldCount = me.melds.length;
-  final menzen = me.melds.every((m) => m.keepsConcealed);
+  final menzen = isMenzenWith(me.melds);
   final isDealer = view.dealer == view.youSeat;
 
   // 最良の打牌後シャンテン(これより悪くなる打牌は選ばない)
-  var best = 99;
-  for (final k in hand.map(Tile.normalize).toSet()) {
-    final counts = toCounts(hand)..[k] -= 1;
-    best = min(best, calcShanten(counts, meldCount: meldCount));
-  }
+  final best = bestShantenAfterDiscard(hand, meldCount: meldCount);
 
   int? bestTile;
   var bestPoints = -1;
@@ -601,31 +626,41 @@ int? attackDiscard(GameView view, {List<int> forbidden = const []}) {
   return bestTile;
 }
 
-AdviceReport buildAdvice(GameView view) {
+/// 手番のアドバイス一式。[forbidden] は喰い替えで切れない牌種で、
+/// 攻撃・守備のどの一覧にも「切る牌」として載せない。
+AdviceReport buildAdvice(GameView view, {List<int> forbidden = const []}) {
   final hand = [...view.hand, ?view.drawnTile];
   final me = view.players[view.youSeat];
   final melds = me.melds;
   final meldCount = melds.length;
-  final menzen = melds.every((m) => m.keepsConcealed);
+  final menzen = isMenzenWith(melds);
   final isDealer = view.dealer == view.youSeat;
 
   // シャンテン数(3n+2枚なら最良の打牌後で評価)
-  int shanten;
-  if (hand.length % 3 == 2) {
-    shanten = 99;
-    for (final t in hand.map(Tile.normalize).toSet()) {
-      final counts = toCounts(hand)..[t] -= 1;
-      shanten = min(shanten, calcShanten(counts, meldCount: meldCount));
-    }
-  } else {
-    shanten = calcShanten(toCounts(hand), meldCount: meldCount);
-  }
+  final shanten = hand.length % 3 == 2
+      ? bestShantenAfterDiscard(
+          hand,
+          meldCount: meldCount,
+          forbidden: forbidden,
+        )
+      : calcShanten(toCounts(hand), meldCount: meldCount);
 
-  final offense = _buildOffense(view, hand, menzen, isDealer, shanten);
+  final offense = _buildOffense(
+    view,
+    hand,
+    menzen,
+    isDealer,
+    shanten,
+    forbidden: forbidden,
+  );
   final threats = buildThreats(view);
-  final (danger, safe, genbutsu) = _assessTiles(view, hand, threats);
-  final waits = shanten == 0 ? tenpaiWaits(view) : const <WaitOption>[];
-  final ukeire = shanten >= 1 ? ukeireOptions(view) : const <UkeireOption>[];
+  final (danger, safe, genbutsu) = _assessTiles(view, hand, threats, forbidden);
+  final waits = shanten == 0
+      ? tenpaiWaits(view, forbidden: forbidden)
+      : const <WaitOption>[];
+  final ukeire = shanten >= 1
+      ? ukeireOptions(view, forbidden: forbidden)
+      : const <UkeireOption>[];
   final sujiTables = [
     for (final t in threats)
       if (view.players[t.seat].riichi) sujiTableVs(view, t.seat),
@@ -651,8 +686,9 @@ List<YakuCandidate> _buildOffense(
   List<int> hand,
   bool menzen,
   bool isDealer,
-  int baseShanten,
-) {
+  int baseShanten, {
+  List<int> forbidden = const [],
+}) {
   final me = view.players[view.youSeat];
   final melds = me.melds;
   final counts = toCounts(hand);
@@ -660,13 +696,8 @@ List<YakuCandidate> _buildOffense(
   int remaining(int kind) => remainingOf(kind, view, hand);
 
   // ドラ(手牌+自分の副露、赤込み)
-  final allMine = [...hand];
-  for (final m in melds) {
-    allMine.addAll(m.tiles);
-  }
-  final dora =
-      allMine.where(Tile.isRed).length +
-      countDora(allMine, view.doraIndicators);
+  final allMine = [...hand, ...meldTilesOf(melds)];
+  final dora = doraAndRedCount(allMine, view.doraIndicators);
 
   // --- 各役の実現可能性 ---
   // (タンヤオ・ピンフは役牌の定義が要るので下でまとめて判定する)
@@ -740,7 +771,7 @@ List<YakuCandidate> _buildOffense(
   final chiitoiChinitsu =
       chiitoiSuits.length == 1 && !chiitoiHasHonor && chiitoiKinds <= 7;
   final chiitoiHonitsu =
-      chiitoiSuits.length <= 1 &&
+      chiitoiSuits.length == 1 && // 字牌だけなら字一色
       chiitoiHasHonor &&
       chiitoiKinds <= 7 &&
       !chiitoiChinitsu;
@@ -749,7 +780,7 @@ List<YakuCandidate> _buildOffense(
   // 確かめる(幺九牌が残る聴牌でタンヤオ、両面でない待ちでピンフを出さない)。
   // まだ形が決まらないうちは、その役へ向かえる形かどうかの目安で出す。
   final tenpaiYaku = baseShanten == 0
-      ? _tenpaiYaku(hand, melds, yakuhaiKinds)
+      ? _tenpaiYaku(hand, melds, seatW, roundW, forbidden)
       : null;
   final tanyaoOk =
       tenpaiYaku?.tanyao ??
@@ -842,6 +873,9 @@ List<YakuCandidate> _buildOffense(
   final canRecommend = hand.length % 3 == 2;
 
   // --- 組み合わせ候補 ---
+  // 表示名と翻数(翻数は点数計算と同じ表から引く)
+  (String, int) part(String label, String yaku) =>
+      (label, yakuHanOf(yaku, menzen: menzen));
   final combos = <YakuCandidate>[];
   void add(
     List<(String, int)> parts, {
@@ -879,6 +913,7 @@ List<YakuCandidate> _buildOffense(
             flushPure: flushPure,
             tanyao: tanyao,
             protect: protect,
+            forbidden: forbidden,
           )
         : null;
     combos.add(
@@ -896,18 +931,22 @@ List<YakuCandidate> _buildOffense(
 
   if (menzen) {
     add(
-      [('リーチ', 1), if (pinfuOk) ('ピンフ', 1), if (tanyaoOk) ('タンヤオ', 1)],
+      [
+        part('リーチ', '立直'),
+        if (pinfuOk) part('ピンフ', '平和'),
+        if (tanyaoOk) part('タンヤオ', '断么九'),
+      ],
       fu: pinfuOk ? 30 : 40,
       tanyao: tanyaoOk,
     );
     if (chiitoiOk) {
       add(
         [
-          ('リーチ', 1),
-          ('七対子', 2),
-          if (chiitoiTanyao) ('タンヤオ', 1),
-          if (chiitoiChinitsu) ('チンイツ', 6),
-          if (chiitoiHonitsu) ('ホンイツ', 3),
+          part('リーチ', '立直'),
+          part('七対子', '七対子'),
+          if (chiitoiTanyao) part('タンヤオ', '断么九'),
+          if (chiitoiChinitsu) part('チンイツ', '清一色'),
+          if (chiitoiHonitsu) part('ホンイツ', '混一色'),
         ],
         fu: 25,
         shape: YakuShape.chiitoi,
@@ -917,12 +956,12 @@ List<YakuCandidate> _buildOffense(
       );
     }
   } else {
-    if (tanyaoOk) add([('タンヤオ', 1)], tanyao: true);
+    if (tanyaoOk) add([part('タンヤオ', '断么九')], tanyao: true);
   }
   if (chinitsu != null) {
     final (sh, suit) = chinitsu;
     add(
-      [if (menzen) ('リーチ', 1), ('チンイツ', menzen ? 6 : 5)],
+      [if (menzen) part('リーチ', '立直'), part('チンイツ', '清一色')],
       fu: 40,
       shanten: sh,
       flushSuit: suit,
@@ -933,8 +972,8 @@ List<YakuCandidate> _buildOffense(
     final (sh, suit) = honitsu;
     add(
       [
-        if (menzen) ('リーチ', 1),
-        ('ホンイツ', menzen ? 3 : 2),
+        if (menzen) part('リーチ', '立直'),
+        part('ホンイツ', '混一色'),
         ...yakuhaiParts.take(1),
       ],
       fu: 40,
@@ -961,14 +1000,14 @@ List<YakuCandidate> _buildOffense(
       yakuman: 1,
     );
   } else if (toitoiOk) {
-    add([('トイトイ', 2), ...yakuhaiParts.take(1)], fu: 40);
+    add([part('トイトイ', '対々和'), ...yakuhaiParts.take(1)], fu: 40);
   }
 
   // 三色同順・一気通貫は喰い下がり1翻、一盃口は門前限定1翻
-  for (final (name, kuisagari, target) in [
-    ('三色同順', true, sanshoku),
-    ('一気通貫', true, ittsu),
-    ('一盃口', false, iipeiko),
+  for (final (name, target) in [
+    ('三色同順', sanshoku),
+    ('一気通貫', ittsu),
+    ('一盃口', iipeiko),
   ]) {
     if (target == null) continue;
     final (sh, kinds) = target;
@@ -976,9 +1015,9 @@ List<YakuCandidate> _buildOffense(
     final withTanyao = tanyaoOk && kinds.every(Tile.isSimple);
     add(
       [
-        if (menzen) ('リーチ', 1),
-        (name, kuisagari ? (menzen ? 2 : 1) : 1),
-        if (withTanyao) ('タンヤオ', 1),
+        if (menzen) part('リーチ', '立直'),
+        part(name, name),
+        if (withTanyao) part('タンヤオ', '断么九'),
       ],
       fu: 40,
       shanten: sh,
@@ -1045,7 +1084,9 @@ bool _pinfuShapeOk(List<int> counts, Set<int> yakuhaiKinds) {
 ({bool tanyao, bool pinfu}) _tenpaiYaku(
   List<int> hand,
   List<Meld> melds,
-  Set<int> yakuhaiKinds,
+  int seatW,
+  int roundW,
+  List<int> forbidden,
 ) {
   final meldCount = melds.length;
   // 副露に幺九牌があるとタンヤオは付かない。ピンフは門前限定。
@@ -1053,7 +1094,7 @@ bool _pinfuShapeOk(List<int> counts, Set<int> yakuhaiKinds) {
   final canPinfu = melds.isEmpty;
   // Mリーグの聴牌定義に沿う待ちを使う(自分の手牌・副露で4枚使い切っている待ちは
   // アガれないので、その待ちを根拠にピンフ・タンヤオを付けてはいけない)
-  final meldCounts = toCounts([for (final m in melds) ...m.tiles]);
+  final meldCounts = toCounts(meldTilesOf(melds));
   var best = (tanyao: false, pinfu: false);
   var bestHan = -1;
 
@@ -1062,7 +1103,14 @@ bool _pinfuShapeOk(List<int> counts, Set<int> yakuhaiKinds) {
     final allSimple = !_yaochuKinds.any((k) => counts[k] > 0);
     for (final w in calcLiveWaits(counts, meldCounts, meldCount: meldCount)) {
       final tanyao = canTanyao && allSimple && Tile.isSimple(w);
-      final pinfu = canPinfu && _isPinfuWin(counts, w, yakuhaiKinds);
+      final pinfu =
+          canPinfu &&
+          isPinfuWin(
+            List<int>.from(counts)..[w] += 1,
+            w,
+            seatWindTile: seatW,
+            roundWindTile: roundW,
+          );
       final han = (tanyao ? 1 : 0) + (pinfu ? 1 : 0);
       if (han > bestHan) {
         bestHan = han;
@@ -1074,7 +1122,7 @@ bool _pinfuShapeOk(List<int> counts, Set<int> yakuhaiKinds) {
   final counts = toCounts(hand);
   if (hand.length % 3 == 2) {
     for (var k = 0; k < Tile.kindCount; k++) {
-      if (counts[k] == 0) continue;
+      if (counts[k] == 0 || forbidden.contains(k)) continue;
       counts[k]--;
       if (calcShanten(counts, meldCount: meldCount) == 0) consider(counts);
       counts[k]++;
@@ -1083,25 +1131,6 @@ bool _pinfuShapeOk(List<int> counts, Set<int> yakuhaiKinds) {
     consider(counts);
   }
   return best;
-}
-
-/// 13枚の聴牌形 [counts] に和了牌 [w] を加えた形がピンフか。
-/// ピンフは「4面子すべて順子 + 役牌でない雀頭 + 両面待ち」。
-bool _isPinfuWin(List<int> counts, int w, Set<int> yakuhaiKinds) {
-  final full = List<int>.from(counts)..[w] += 1;
-  for (final d in decompose(full)) {
-    if (d.units.any((u) => !u.isRun)) continue; // 刻子があればピンフでない
-    if (yakuhaiKinds.contains(d.pair)) continue; // 役牌の雀頭は2符つく
-    for (final u in d.units) {
-      if (w < u.tile || w > u.tile + 2) continue; // 和了牌を含む順子だけ見る
-      // 両面は「n+1 n+2 で n/n+3 待ち」か「n n+1 で n-1/n+2 待ち」。
-      // 789の7待ち(辺張)と123の3待ち(辺張)、真ん中(嵌張)は除く。
-      final n = Tile.number(u.tile);
-      if (w == u.tile && n != 7) return true;
-      if (w == u.tile + 2 && n != 1) return true;
-    }
-  }
-  return false;
 }
 
 /// 手役(三色・一通・一盃口)を候補に出す上限シャンテン数
@@ -1350,6 +1379,7 @@ int? _recommendDiscard(
   bool flushPure = false, // 清一色狙い(字牌も役に矛盾する)
   required bool tanyao,
   Set<int> protect = const {}, // その役に必要なので切ってはいけない牌種
+  List<int> forbidden = const [], // 喰い替えで切れない牌種
 }) {
   final baseShanten = _shapeShanten(hand, meldCount, shape);
 
@@ -1366,14 +1396,14 @@ int? _recommendDiscard(
     return false;
   }
 
-  final seen = <int>{};
   final violators = <int>[]; // 役に矛盾する牌(落としてでも切る)
   final nonWorse = <int>[]; // シャンテンを落とさない牌
   final spare = <int>[]; // 役に必要ではない牌
   final all = <int>[];
-  for (final t in hand) {
-    final kind = Tile.normalize(t);
-    if (!seen.add(kind)) continue;
+  for (final MapEntry(key: kind, value: t) in Tile.representatives(
+    hand,
+  ).entries) {
+    if (forbidden.contains(kind)) continue;
     all.add(t);
     if (protect.contains(kind)) continue; // 役の骨格。切る候補にしない
     spare.add(t);
@@ -1479,11 +1509,8 @@ List<ThreatInfo> buildThreats(GameView view) {
     }
     if (p.melds.isEmpty) continue;
 
-    final meldTiles = [for (final m in p.melds) ...m.tiles];
-    final suits = <int>{};
-    for (final t in meldTiles) {
-      if (!Tile.isHonor(t)) suits.add(Tile.suit(t));
-    }
+    final meldTiles = meldTilesOf(p.melds);
+    final suits = _meldSuits(p.melds);
     final descs = <String>[];
     if (p.melds.length >= 2 && suits.length <= 1) {
       descs.add(
@@ -1499,9 +1526,7 @@ List<ThreatInfo> buildThreats(GameView view) {
         break;
       }
     }
-    final meldDora =
-        meldTiles.where(Tile.isRed).length +
-        countDora(meldTiles, view.doraIndicators);
+    final meldDora = doraAndRedCount(meldTiles, view.doraIndicators);
     if (meldDora > 0) descs.add('ドラ$meldDora枚をさらしている');
     final pons = p.melds.where((m) => !m.isRun).length;
     if (pons >= 2 && pons == p.melds.length) descs.add('トイトイ気配');
@@ -1526,12 +1551,7 @@ int threatRisk(GameView view, List<int> hand, int kind, ThreatInfo t) {
   var s = safetyVs(kind, t.seat, hand, view);
   if (!p.riichi) {
     // 鳴き読みは色に注目。1色に寄っている相手にはその色と字牌が危険
-    final suits = <int>{};
-    for (final m in p.melds) {
-      for (final tile in m.tiles) {
-        if (!Tile.isHonor(tile)) suits.add(Tile.suit(tile));
-      }
-    }
+    final suits = _meldSuits(p.melds);
     if (p.melds.length >= 2 && suits.length == 1) {
       if (!Tile.isHonor(kind) && Tile.suit(kind) == suits.first) {
         return min(s, 30);
@@ -1544,22 +1564,27 @@ int threatRisk(GameView view, List<int> hand, int kind, ThreatInfo t) {
   return s;
 }
 
+/// 脅威すべてに対する安全度の最小値(脅威が無ければ 999)。
+int worstRisk(
+  GameView view,
+  List<int> hand,
+  int kind,
+  List<ThreatInfo> threats,
+) => threats.fold(999, (w, t) => min(w, threatRisk(view, hand, kind, t)));
+
 /// 手牌の各牌の危険度を評価し、(危険牌, 比較的安全な牌, 現物の牌種) を返す
 (List<int>, List<int>, Set<int>) _assessTiles(
   GameView view,
   List<int> hand,
   List<ThreatInfo> threats,
+  List<int> forbidden,
 ) {
   if (threats.isEmpty) return (const [], const [], const {});
 
-  final scoreOf = <int, int>{}; // 牌種 → 安全度
-  for (final kind in hand.map(Tile.normalize).toSet()) {
-    var worst = 999;
-    for (final t in threats) {
-      worst = min(worst, threatRisk(view, hand, kind, t));
-    }
-    scoreOf[kind] = worst;
-  }
+  final scoreOf = {
+    for (final kind in hand.map(Tile.normalize).toSet())
+      if (!forbidden.contains(kind)) kind: worstRisk(view, hand, kind, threats),
+  }; // 牌種 → 安全度
 
   // 全脅威に対して安全度100(=現物やフリテンで100%通る)の牌種
   final genbutsu = {
@@ -1568,13 +1593,12 @@ int threatRisk(GameView view, List<int> hand, int kind, ThreatInfo t) {
   };
 
   // raw牌に戻す(種類ごとに1枚だけ代表を出す)
-  final seen = <int>{};
-  final ranked = <(int, int)>[]; // (raw, score) 種類ごと
-  for (final t in hand) {
-    final kind = Tile.normalize(t);
-    if (!seen.add(kind)) continue;
-    ranked.add((t, scoreOf[kind]!));
-  }
+  final ranked = [
+    for (final MapEntry(key: kind, value: t) in Tile.representatives(
+      hand,
+    ).entries)
+      if (scoreOf[kind] case final score?) (t, score),
+  ]; // (raw, score) 種類ごと
 
   // 危険牌: 明確に危険(40以下)なものだけを危険度順に
   final danger =

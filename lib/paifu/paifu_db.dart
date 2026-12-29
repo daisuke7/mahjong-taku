@@ -6,6 +6,7 @@
 library;
 
 import '../engine/display_text.dart';
+import '../engine/score.dart';
 import '../engine/tile.dart';
 import '../engine/yaku.dart';
 
@@ -55,11 +56,14 @@ class PaifuGame {
   /// 卓の識別(2卓開催日のA/B)。IDの末尾文字でしか判別できない。
   String get tableLetter => tableLetterOf(mLeagueGameId);
 
-  String label({required bool showTable}) => matchLabelOf(
-    matchNumber: matchNumber,
-    tableLetter: tableLetter,
-    showTable: showTable,
-  );
+  /// 「第1試合(A卓)」。[withDate] なら日付も付ける。
+  String label({required bool showTable, bool withDate = false}) =>
+      matchLabelOf(
+        matchNumber: matchNumber,
+        tableLetter: tableLetter,
+        showTable: showTable,
+        date: withDate ? date : null,
+      );
 }
 
 class PaifuPlayer {
@@ -114,14 +118,36 @@ String formatAgariYaku(List<YakuItem> yaku, {required bool isYakuman}) {
   ].join(' ');
 }
 
+/// 試合の中の 1 局を指す検索結果に共通の表示。
+mixin KyokuInMatch {
+  String get date;
+  int get matchNumber;
+  String get mLeagueGameId;
+  String get round;
+  int get honba;
+
+  String get kyokuLabel => kyokuLabelOf(round, honba);
+  String get tableLetter => tableLetterOf(mLeagueGameId);
+
+  /// 一覧の見出し「2025-10-01 第1試合(A卓) 東1局」。
+  String matchKyokuLabel({required bool showTable}) =>
+      '${matchLabelOf(matchNumber: matchNumber, tableLetter: tableLetter, showTable: showTable, date: date)} '
+      '$kyokuLabel';
+}
+
 /// 「局を探す」で見つかったアガリの1件
-class FoundAgari {
+class FoundAgari with KyokuInMatch {
   final int gameId;
   final int kyokuId;
+  @override
   final String date;
+  @override
   final int matchNumber;
+  @override
   final String mLeagueGameId;
+  @override
   final String round;
+  @override
   final int honba;
   final int winnerId;
   final String winnerName;
@@ -152,22 +178,24 @@ class FoundAgari {
     required this.yakuItems,
   });
 
-  String get kyokuLabel => kyokuLabelOf(round, honba);
-  String get tableLetter => tableLetterOf(mLeagueGameId);
-
   /// 一覧表示用: 役 → ドラ(赤・表・裏の順)。例 '立直 平和 赤1 ドラ2 裏3'
   String get yaku => formatAgariYaku(yakuItems, isYakuman: isYakuman);
 }
 
 /// 「天和・地和チャンス」(配牌13枚がテンパイしていた局)の1件。
 /// DBの haipai_event.is_tenho_possible / is_chiho_possible(配布元が計算)を使う。
-class HaipaiTenpai {
+class HaipaiTenpai with KyokuInMatch {
   final int gameId;
   final int kyokuId;
+  @override
   final String date;
+  @override
   final int matchNumber;
+  @override
   final String mLeagueGameId;
+  @override
   final String round; // '1z1' 形式
+  @override
   final int honba;
   final int playerId;
   final String name;
@@ -198,8 +226,6 @@ class HaipaiTenpai {
     required this.points,
   });
 
-  String get kyokuLabel => kyokuLabelOf(round, honba);
-  String get tableLetter => tableLetterOf(mLeagueGameId);
   String get chanceLabel => isDealer ? '天和チャンス' : '地和チャンス';
 
   /// 第一打の扱い: 'ツモ切りリーチ' / '手出しリーチ' / 'ツモ切り(ダマ)' / '手出し(ダマ)'
@@ -220,13 +246,18 @@ class HaipaiTenpai {
 /// 「全員集合からの決着」の1件: 南4局(本場付きも含む)の開始時に4人全員が 20,000〜29,999点
 /// (Mリーグ実況の「全員集合」)で、その局で試合が終わった(親が連荘しなかった)局。
 /// 開始時の点数は直前の局の `kyoku_player_result.score`(局終了時点の点数)から取る。
-class ZeninShugoFinal {
+class ZeninShugoFinal with KyokuInMatch {
   final int gameId;
   final int kyokuId;
+  @override
   final String date;
+  @override
   final int matchNumber;
+  @override
   final String mLeagueGameId;
+  @override
   final String round;
+  @override
   final int honba;
 
   /// 開始時の点数(起家からの席順)
@@ -273,9 +304,6 @@ class ZeninShugoFinal {
   bool get agariButNotTop =>
       agariPlayerId != null && agariPlayerId != topPlayerId;
 
-  String get kyokuLabel => kyokuLabelOf(round, honba);
-  String get tableLetter => tableLetterOf(mLeagueGameId);
-
   /// '園田賢 24800 / 白鳥翔 20500 / …'
   String get startScoresLabel =>
       startScores.map((s) => '${s.name} ${s.score}').join(' / ');
@@ -284,13 +312,18 @@ class ZeninShugoFinal {
 /// 「見逃しからのロン和了」の1件: 役のあるロン牌を見逃して同巡内フリテンになった人が、
 /// 同じ局で後にロン和了した。DB の player_tenpai_state.is_temporary_furiten
 /// (他家の打牌時点の聴牌者の行)を使う。
-class MissedRonAgari {
+class MissedRonAgari with KyokuInMatch {
   final int gameId;
   final int kyokuId;
+  @override
   final String date;
+  @override
   final int matchNumber;
+  @override
   final String mLeagueGameId;
+  @override
   final String round;
+  @override
   final int honba;
   final int winnerId;
   final String winnerName;
@@ -317,21 +350,23 @@ class MissedRonAgari {
     required this.points,
   });
 
-  String get kyokuLabel => kyokuLabelOf(round, honba);
-  String get tableLetter => tableLetterOf(mLeagueGameId);
-
   /// 見逃した相手本人から討ち取った(いちばん堪える形)
   bool get sameOpponent => missedFromName == loserName;
 }
 
 /// 「通らなかったリーチ」(宣言牌をロンされて不成立になったリーチ)の1件
-class FailedRiichi {
+class FailedRiichi with KyokuInMatch {
   final int gameId;
   final int kyokuId;
+  @override
   final String date;
+  @override
   final int matchNumber;
+  @override
   final String mLeagueGameId;
+  @override
   final String round; // '1z1' 形式
+  @override
   final int honba;
   final int riichiPlayerId;
   final String riichiName;
@@ -353,9 +388,6 @@ class FailedRiichi {
     required this.winnerName,
     required this.points,
   });
-
-  String get kyokuLabel => kyokuLabelOf(round, honba);
-  String get tableLetter => tableLetterOf(mLeagueGameId);
 }
 
 class PaifuKyoku {
@@ -398,6 +430,10 @@ class PaifuEvent {
   // agari
   final int? points;
   final String? winningTile;
+
+  /// 和了牌。ツモ和了の表記に付く先頭の 't'(例 't3m')を除いて読む。
+  int get winningTileValue =>
+      Tile.parse(winningTile!.replaceFirst(RegExp('^t'), '')).single;
   final int? fu;
   final int? han;
   final bool isYakuman;
@@ -465,6 +501,23 @@ abstract class PaifuSource {
   List<PaifuGameResult> gameResults(int gameId);
 
   void close();
+}
+
+/// [kyokus] の [index] 局目の開始時の点数(席順)。前の局の終了時の点数を使う。
+/// 記録に無い人は、さらに前の局へさかのぼり、それも無ければ開始時の持ち点とみなす。
+List<int> kyokuStartScores(
+  PaifuSource db,
+  List<PaifuPlayer> players,
+  List<PaifuKyoku> kyokus,
+  int index,
+) {
+  final latest = <int, int>{};
+  for (var i = index - 1; i >= 0 && latest.length < players.length; i--) {
+    db.kyokuEndScores(kyokus[i].id).forEach((playerId, score) {
+      latest.putIfAbsent(playerId, () => score);
+    });
+  }
+  return [for (final p in players) latest[p.id] ?? mleagueStartScore];
 }
 
 /// MリーグDB実装 [PaifuDb] が持つべき公開メンバーの宣言(sqlite 実装 paifu_db_native.dart と

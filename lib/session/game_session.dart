@@ -141,3 +141,65 @@ class UiAgent implements PlayerAgent {
     _emotes.close();
   }
 }
+
+/// エンジンが同じ端末で動くセッション(ソロ・ホスト)の共通部分。
+/// 画面とのやり取りは [ui] に任せ、試合の進行権を持つ。
+abstract class EngineSideSession implements GameSession {
+  final UiAgent ui;
+  final NextGameGate nextGameGate;
+  final _connection = StreamController<bool>.broadcast();
+
+  EngineSideSession(this.ui, this.nextGameGate);
+
+  @override
+  int get youSeat => ui.latestView?.youSeat ?? 0;
+
+  @override
+  bool get isHost => true;
+
+  @override
+  GameView? get latestView => ui.latestView;
+
+  @override
+  TurnPrompt? get activeTurnPrompt => ui.activeTurnPrompt;
+
+  @override
+  ReactPrompt? get activeReactPrompt => ui.activeReactPrompt;
+
+  @override
+  Stream<GameView> get views => ui.views;
+
+  @override
+  Stream<TurnPrompt> get turnPrompts => ui.turnPrompts;
+
+  @override
+  Stream<ReactPrompt> get reactPrompts => ui.reactPrompts;
+
+  @override
+  Stream<EmoteCast> get emotes => ui.emotes;
+
+  @override
+  Stream<bool> get connectionState => _connection.stream;
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  void sendTurn(TurnAction action) => ui.submitTurn(action);
+
+  @override
+  void sendReact(ReactAction action) => ui.submitReact(action);
+
+  @override
+  void nextGame() => nextGameGate.decide(true);
+
+  @override
+  Stream<SuspendNotice> get suspendNotices => const Stream.empty();
+
+  @override
+  Future<void> dispose() async {
+    nextGameGate.decide(false);
+    ui.close();
+    await _connection.close();
+  }
+}

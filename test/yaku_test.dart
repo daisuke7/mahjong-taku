@@ -4,7 +4,7 @@ import 'package:mahjong_taku/engine/score.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 import 'package:mahjong_taku/engine/yaku.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 WinScore? eval({
   required String concealed,
@@ -38,6 +38,18 @@ bool hasYaku(WinScore? s, String name) =>
     s != null && s.yaku.any((y) => y.name.contains(name));
 
 void main() {
+  test('連風牌の雀頭は 2 符(4 符にしない。早見表の記載と一致)', () {
+    // 東場の東家。678m 234p 567s 999s + 東の対子、8m-5m 待ちのロン
+    // 副底20 + 門前ロン10 + 么九暗刻8 + 雀頭2 = 40符(4符なら42→50符)
+    final s = eval(
+      concealed: '678m234p567999s11z',
+      winTile: '8m',
+      riichi: true,
+      seatWind: 0,
+    );
+    expect(s!.fu, 40);
+  });
+
   group('役判定', () {
     test('平和ツモ 20符', () {
       final s = eval(

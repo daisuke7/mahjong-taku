@@ -2,9 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/advisor.dart';
 import 'package:mahjong_taku/engine/meld.dart';
 import 'package:mahjong_taku/engine/models.dart';
+import 'package:mahjong_taku/engine/safety.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 GameView makeView({
   required List<int> hand,
@@ -51,6 +52,55 @@ GameView makeView({
 }
 
 void main() {
+  group('監査で見つかった不具合の再発防止', () {
+    test('鳴かれた牌は、河と副露で二重に数えない', () {
+      final p5 = tiles('5p')[0];
+      final view = makeView(
+        hand: tiles('123m'),
+        riverInfos: {
+          1: [DiscardInfo(p5, calledAway: true)],
+        },
+        otherMelds: {
+          2: [
+            Meld(
+              type: MeldType.pon,
+              tiles: [p5, p5, p5],
+              fromSeat: 1,
+              calledTile: p5,
+            ),
+          ],
+        },
+      );
+      expect(remainingOf(p5, view, view.hand), 1);
+      // 鳴かれずに河に残っている牌は数える
+      final plain = makeView(
+        hand: tiles('123m'),
+        rivers: {
+          1: [p5],
+        },
+      );
+      expect(remainingOf(p5, plain, plain.hand), 3);
+    });
+
+    test('赤5と通常の5があれば、並び順によらず通常の5を切る牌として示す', () {
+      expect(Tile.representatives(tiles('05p')), {
+        tiles('5p')[0]: tiles('5p')[0],
+      });
+      expect(Tile.representatives([...tiles('0p'), ...tiles('5p')]), {
+        tiles('5p')[0]: tiles('5p')[0],
+      });
+      expect(Tile.representatives(tiles('0p')).values, tiles('0p'));
+      // 赤5筒が手にあり、通常の5筒をツモった聴牌(5筒切りで聴牌)
+      final view = makeView(
+        hand: tiles('123456m789s06p11z'),
+        drawn: tiles('5p')[0],
+      );
+      final cut5 = tenpaiWaits(view)
+          .where((o) => Tile.normalize(o.discard!) == tiles('5p')[0]);
+      expect(cut5.single.discard, tiles('5p')[0]);
+    });
+  });
+
   group('アドバイス(攻撃)', () {
     test('テンパイのシャンテン数とリーチ候補', () {
       // 234m 567m 88p 456s 99s + 1z → 1z切りでテンパイ

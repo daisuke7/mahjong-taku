@@ -11,6 +11,9 @@ const int defaultPort = 47654;
 /// 通信できない版どうしはロビーの hello で検出して弾く。
 const int protocolVersion = 2;
 
+/// 部屋名(部屋を立てた人の名前から付ける)
+String roomNameOf(String hostName) => '$hostNameの卓';
+
 String encodeMsg(String type, [Map<String, dynamic>? body]) =>
     jsonEncode({'t': type, ...?body});
 

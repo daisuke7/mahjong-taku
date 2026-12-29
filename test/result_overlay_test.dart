@@ -8,7 +8,7 @@ import 'package:mahjong_taku/engine/yaku.dart';
 import 'package:mahjong_taku/ui/widgets/result_overlay.dart';
 import 'package:mahjong_taku/ui/widgets/tile_widget.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 GameStats _stats(List<double> points) => GameStats(
   points: points,

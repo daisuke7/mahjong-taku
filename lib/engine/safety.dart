@@ -5,13 +5,14 @@ library;
 import 'models.dart';
 import 'tile.dart';
 
-/// 見えている範囲(全員の河・副露・ドラ表示・自分の手牌)からの残り枚数
+/// 見えている範囲(全員の河・副露・ドラ表示・自分の手牌)からの残り枚数。
+/// 鳴かれた牌は河にも副露にも載っているので、副露の側だけで数える。
 int remainingOf(int kind, GameView? view, List<int> myHand) {
   var visible = myHand.where((t) => Tile.normalize(t) == kind).length;
   if (view != null) {
     for (final p in view.players) {
       for (final d in p.discards) {
-        if (Tile.normalize(d.tile) == kind) visible++;
+        if (!d.calledAway && Tile.normalize(d.tile) == kind) visible++;
       }
       for (final m in p.melds) {
         visible += m.tiles.where((t) => Tile.normalize(t) == kind).length;

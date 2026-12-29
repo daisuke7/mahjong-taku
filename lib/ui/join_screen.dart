@@ -12,6 +12,7 @@ import '../session/suspend.dart';
 import '../session/suspend_store.dart';
 import 'game_screen.dart';
 import 'widgets/fold_layout.dart';
+import 'widgets/resume_banner.dart';
 
 class JoinScreen extends StatefulWidget {
   final String playerName;
@@ -19,7 +20,15 @@ class JoinScreen extends StatefulWidget {
   /// 動作確認用: 指定があれば画面表示直後にこのアドレスへ自動接続する
   final String? autoConnectHost;
 
-  const JoinScreen({super.key, required this.playerName, this.autoConnectHost});
+  /// テスト用: BLE の探索の差し替え
+  final BleBrowser? bleBrowser;
+
+  const JoinScreen({
+    super.key,
+    required this.playerName,
+    this.autoConnectHost,
+    @visibleForTesting this.bleBrowser,
+  });
 
   @override
   State<JoinScreen> createState() => _JoinScreenState();
@@ -32,7 +41,7 @@ class _JoinScreenState extends State<JoinScreen> {
   List<RoomInfo> _lanRooms = [];
   List<NearbyRoom> _nearbyRooms = [];
   String? _nearbyError;
-  final BleBrowser _ble = BleBrowser();
+  late final BleBrowser _ble = widget.bleBrowser ?? BleBrowser();
   List<BleRoom> _bleRooms = [];
   String? _bleError;
   StreamSubscription<List<BleRoom>>? _bleSub;
@@ -53,6 +62,9 @@ class _JoinScreenState extends State<JoinScreen> {
 
   /// 復帰ボタンが押され、中断された部屋を探して自動合流する状態
   bool _resumeArmed = false;
+
+  StreamSubscription<bool>? _connectionSub;
+  Timer? _searchTimer;
 
   @override
   void initState() {
@@ -81,11 +93,11 @@ class _JoinScreenState extends State<JoinScreen> {
   }
 
   Future<void> _startNearby() async {
-    if (!nearbySupported) {
-      setState(() => _nearbyError = 'この端末では利用できません');
-      return;
-    }
-    final error = await _nearby.start();
+    final error = await startLink(
+      '近距離接続',
+      supported: nearbySupported,
+      start: _nearby.start,
+    );
     if (!mounted) return;
     setState(() => _nearbyError = error);
     if (error == null) {
@@ -99,16 +111,11 @@ class _JoinScreenState extends State<JoinScreen> {
   }
 
   Future<void> _startBle() async {
-    if (!bleSupported) {
-      setState(() => _bleError = 'この端末では利用できません');
-      return;
-    }
-    String? error;
-    try {
-      error = await _ble.start();
-    } catch (e) {
-      error = 'BLE を開始できませんでした';
-    }
+    final error = await startLink(
+      'BLE',
+      supported: bleSupported,
+      start: _ble.start,
+    );
     if (!mounted) return;
     setState(() => _bleError = error);
     if (error == null) {
@@ -121,34 +128,77 @@ class _JoinScreenState extends State<JoinScreen> {
     }
   }
 
+  /// 入室で名乗る名前。復帰待ち中は、自動でも手動でも中断時の名前で合流する
+  /// (復帰ロビーは名前で本人を照合する)
+  String get _joinName =>
+      (_resumeArmed ? _guestSaved?.playerName : null) ?? widget.playerName;
+
   /// 復帰モード中: 中断された部屋(名前一致)が見つかったら自動で合流する
   void _tryResumeConnect() {
     final saved = _guestSaved;
     if (!_resumeArmed || saved == null || _connecting || _session != null) {
       return;
     }
+    // 探し直しを待つ間は動かない。一覧に残った閉じた部屋へつなぎに行くと、
+    // 接続中を理由に探し直しが見送られ、それを繰り返す(2026-12-29 実機)
+    if (_searchTimer?.isActive ?? false) return;
     for (final room in _lanRooms) {
       if (room.name == saved.roomName) {
-        _connectLan(room.host, room.port, name: saved.playerName);
+        _connectLan(room.host, room.port);
         return;
       }
     }
     for (final room in _nearbyRooms) {
       if (room.name == saved.roomName) {
-        _connectNearby(room, name: saved.playerName);
+        _connectNearby(room);
         return;
       }
     }
     for (final room in _bleRooms) {
-      if (room.name == saved.roomName) {
-        _connectBle(room, name: saved.playerName);
+      if (room.isRoom(saved.roomName)) {
+        _connectBle(room);
         return;
       }
     }
   }
 
+  /// 入室前に戻り、[after] だけ待ってから探し直す(復帰待ち中なら合流も試す)。
+  /// Android は探索の開始が 30 秒に 5 回までなので、失敗の繰り返しは間隔を空ける。
+  void _searchAgain(Duration after) {
+    debugPrint('[復帰] ${after.inSeconds}秒後に探し直す');
+    _searchTimer?.cancel();
+    // 閉じた部屋は二度とつながらない(ホストは開き直すたびに別の端末に見える)
+    setState(() => _bleRooms = const []);
+    _searchTimer = Timer(after, () async {
+      debugPrint(
+        '[復帰] 探し直す mounted=$mounted session=${_session != null} '
+        'connecting=$_connecting armed=$_resumeArmed',
+      );
+      if (!mounted || _session != null || _connecting) return;
+      await _ble.restart();
+      if (mounted) _tryResumeConnect();
+    });
+  }
+
+  /// 待機中の部屋から離れる
+  void _leaveLobby(ClientSession session) {
+    _lobbySub?.cancel();
+    _connectionSub?.cancel();
+    setState(() {
+      _session = null;
+      _lobby = null;
+      _spectateState = null;
+    });
+    unawaited(session.dispose());
+  }
+
+  void _showMessage(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
   @override
   void dispose() {
+    _searchTimer?.cancel();
+    _connectionSub?.cancel();
     _roomSub?.cancel();
     _scanner.stop();
     _nearbySub?.cancel();
@@ -177,6 +227,16 @@ class _JoinScreenState extends State<JoinScreen> {
       });
       _lobbySub = session.lobbyStream.listen((state) {
         if (mounted) setState(() => _lobby = state);
+      });
+      // 開始前に部屋が閉じた・切れた → 探す画面に戻る。復帰待ち中なら探し続ける
+      // (ホストが通常ロビーから復帰ロビーへ切り替えると、一度ここを通る)
+      _connectionSub = session.connectionState.listen((connected) {
+        if (connected || !mounted || _navigated) return;
+        if (!identical(session, _session)) return;
+        debugPrint('[復帰] 待機中の部屋が閉じた');
+        _leaveLobby(session);
+        if (!_resumeArmed) _showMessage('部屋が閉じられました');
+        _searchAgain(const Duration(seconds: 2));
       });
       // 開始通知で対局画面へ
       unawaited(
@@ -220,52 +280,48 @@ class _JoinScreenState extends State<JoinScreen> {
       unawaited(
         session.kicked.then((reason) {
           if (!mounted || _navigated) return;
-          setState(() {
-            _session = null;
-            _lobby = null;
-            _spectateState = null;
-          });
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(reason)));
+          _resumeArmed = false; // 断られた部屋へ自動で入り直さない
+          _leaveLobby(session);
+          _showMessage(reason);
+          _searchAgain(const Duration(seconds: 2));
         }),
       );
     } catch (e) {
+      debugPrint('[復帰] 接続できなかった: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('接続できませんでした')));
+        _showMessage(_resumeArmed ? '接続できませんでした。探し直します' : '接続できませんでした');
+        _searchAgain(const Duration(seconds: 7));
       }
     } finally {
       if (mounted) setState(() => _connecting = false);
     }
   }
 
-  void _connectLan(String host, int port, {String? name}) {
+  void _connectLan(String host, int port) {
+    debugPrint('[復帰] Wi-Fi 経由で接続');
     _connectWith(
-      () => ClientSession.connect(
-        host: host,
-        port: port,
-        playerName: name ?? widget.playerName,
-      ),
+      () =>
+          ClientSession.connect(host: host, port: port, playerName: _joinName),
     );
   }
 
-  void _connectNearby(NearbyRoom room, {String? name}) {
+  void _connectNearby(NearbyRoom room) {
     _connectWith(() async {
       final channel = await _nearby.join(room.id);
       return ClientSession.overChannel(
         channel: channel,
-        playerName: name ?? widget.playerName,
+        playerName: _joinName,
         reconnector: () => _rejoinNearby(room.id),
       );
     });
   }
 
-  void _connectBle(BleRoom room, {String? name}) {
+  void _connectBle(BleRoom room) {
     _connectWith(() async {
       final channel = await _ble.join(room.id);
       return ClientSession.overChannel(
         channel: channel,
-        playerName: name ?? widget.playerName,
+        playerName: _joinName,
         reconnector: () => _rejoinBle(room.id),
       );
     });
@@ -304,16 +360,10 @@ class _JoinScreenState extends State<JoinScreen> {
   void _connectManual() {
     final parsed = parseHostPort(_ipController.text);
     if (parsed == null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('IPアドレスの形式が正しくありません')));
+      _showMessage('IPアドレスの形式が正しくありません');
       return;
     }
-    // 復帰待ち中のIP直接入力は、中断時の名前で合流する
-    _connectLan(
-      parsed.host,
-      parsed.port,
-      name: _resumeArmed ? _guestSaved?.playerName : null,
-    );
+    _connectLan(parsed.host, parsed.port);
   }
 
   @override
@@ -407,58 +457,36 @@ class _JoinScreenState extends State<JoinScreen> {
   /// タップで復帰モードになり、部屋が見つかり次第、中断時の名前で自動合流する。
   Widget _resumeCard() {
     final saved = _guestSaved!;
-    return Card(
-      color: const Color(0xFF4E3D13),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        dense: true,
-        leading: _resumeArmed
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.pause_circle_outline, color: Color(0xFFFFE082)),
-        title: Text(
-          _resumeArmed
-              ? '「${saved.roomName}」を探しています…'
-              : '中断した対局: ${saved.roomName}',
-        ),
-        subtitle: Text(
-          _resumeArmed
-              ? 'ホストが復帰待機を始めると自動で合流します'
-              : '「${saved.playerName}」として復帰できます',
-          style: const TextStyle(fontSize: 11, color: Colors.white54),
-        ),
-        trailing: Wrap(
-          spacing: 4,
-          children: [
-            if (!_resumeArmed)
-              FilledButton(
-                onPressed: _connecting
-                    ? null
-                    : () {
-                        setState(() => _resumeArmed = true);
-                        _tryResumeConnect();
-                      },
-                child: const Text('復帰する'),
-              ),
-            IconButton(
-              tooltip: '復帰情報を破棄',
-              icon: const Icon(Icons.delete_outline, color: Colors.white38),
-              onPressed: () async {
-                await SuspendStore.clearGuest();
-                if (mounted) {
-                  setState(() {
-                    _guestSaved = null;
-                    _resumeArmed = false;
-                  });
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+    return SuspendedGameCard(
+      leading: _resumeArmed
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : null,
+      title: _resumeArmed
+          ? '「${saved.roomName}」を探しています…'
+          : '中断した対局: ${saved.roomName}',
+      subtitle: _resumeArmed
+          ? 'ホストが復帰待機を始めると自動で合流します'
+          : '「${saved.playerName}」として復帰できます',
+      onResume: _connecting
+          ? null
+          : () {
+              setState(() => _resumeArmed = true);
+              _tryResumeConnect();
+            },
+      showResume: !_resumeArmed,
+      onDiscard: () async {
+        await SuspendStore.clearGuest();
+        if (mounted) {
+          setState(() {
+            _guestSaved = null;
+            _resumeArmed = false;
+          });
+        }
+      },
     );
   }
 

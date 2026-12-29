@@ -93,6 +93,47 @@ class YakuItem {
   );
 }
 
+/// 役の翻数 (門前, 副露)。副露の 0 は門前限定。公式規定 第9章(場ゾロは含まない)。
+/// 点数計算とアドバイスの想定打点がこの表を共有する。役牌は 1 種の刻子あたり。
+const Map<String, (int, int)> yakuHanTable = {
+  '立直': (1, 0),
+  'ダブル立直': (2, 0),
+  '一発': (1, 0),
+  '門前清自摸和': (1, 0),
+  '平和': (1, 0),
+  '断么九': (1, 1),
+  '一盃口': (1, 0),
+  '役牌': (1, 1),
+  '海底摸月': (1, 1),
+  '河底撈魚': (1, 1),
+  '嶺上開花': (1, 1),
+  '搶槓': (1, 1),
+  '三色同順': (2, 1),
+  '一気通貫': (2, 1),
+  '全帯么九': (2, 1),
+  '七対子': (2, 0),
+  '対々和': (2, 2),
+  '三暗刻': (2, 2),
+  '三色同刻': (2, 2),
+  '三槓子': (2, 2),
+  '小三元': (2, 2),
+  '混老頭': (2, 2),
+  '二盃口': (3, 0),
+  '純全帯么九': (3, 2),
+  '混一色': (3, 2),
+  '清一色': (6, 5),
+};
+
+/// 役 [name] の翻数。
+int yakuHanOf(String name, {bool menzen = true}) {
+  final (closed, open) = yakuHanTable[name]!;
+  assert(menzen || open > 0, '$name は門前限定');
+  return menzen ? closed : open;
+}
+
+YakuItem _yaku(String name, {bool menzen = true}) =>
+    YakuItem(name, yakuHanOf(name, menzen: menzen));
+
 class WinScore {
   final List<YakuItem> yaku;
   final int han; // ドラ込み(役満時は 0)
@@ -105,6 +146,9 @@ class WinScore {
     required this.fu,
     required this.yakuman,
   });
+
+  /// 牌譜の翻数。役満は 1 倍につき 13 翻と数える(牌譜DBの表記)。
+  int get recordHan => isYakuman ? 13 * yakuman : han;
 
   bool get isYakuman => yakuman > 0;
 
@@ -168,7 +212,7 @@ class WinContext {
     this.uraIndicators = const [],
   });
 
-  bool get isMenzen => melds.every((m) => m.keepsConcealed);
+  bool get isMenzen => isMenzenWith(melds);
 }
 
 /// 状況フラグの組み立てを一箇所に集めた [WinContext] ファクトリ。
@@ -243,6 +287,54 @@ class _Unit {
 
 enum _WaitType { ryanmen, kanchan, penchan, shanpon, tanki }
 
+/// 和了牌 [winKind] を面子 [placementUnit](-1 は雀頭)に置いたときの待ちの形。
+_WaitType _waitTypeOf(Decomposition d, int placementUnit, int winKind) {
+  if (placementUnit == -1) return _WaitType.tanki;
+  final u = d.units[placementUnit];
+  if (!u.isRun) return _WaitType.shanpon;
+  if (winKind == u.tile + 1) return _WaitType.kanchan;
+  if (winKind == u.tile + 2 && Tile.number(u.tile) == 1) {
+    return _WaitType.penchan; // 12 + 3
+  }
+  if (winKind == u.tile && Tile.number(u.tile) == 7) {
+    return _WaitType.penchan; // 89 + 7
+  }
+  return _WaitType.ryanmen;
+}
+
+/// 平和の形か(手の内の 4 面子がすべて順子・役牌でない雀頭・両面待ち)。
+bool _isPinfuForm(
+  Decomposition d,
+  _WaitType wait,
+  int seatWindTile,
+  int roundWindTile,
+) =>
+    wait == _WaitType.ryanmen &&
+    d.units.length == 4 &&
+    d.units.every((u) => u.isRun) &&
+    yakuhaiHan(d.pair, seatWindTile, roundWindTile) == 0;
+
+/// 門前の 14 枚 [counts] を [winKind] で和了したとき、平和になる分け方があるか。
+bool isPinfuWin(
+  List<int> counts,
+  int winKind, {
+  required int seatWindTile,
+  required int roundWindTile,
+}) => decompose(counts).any(
+  (d) =>
+      [
+        for (var i = 0; i < d.units.length; i++)
+          if (d.units[i].contains(winKind)) i,
+      ].any(
+        (i) => _isPinfuForm(
+          d,
+          _waitTypeOf(d, i, winKind),
+          seatWindTile,
+          roundWindTile,
+        ),
+      ),
+);
+
 /// 和了を評価する。役がなければ null(和了できない)。
 WinScore? evaluateWin(WinContext ctx) {
   final counts = toCounts(ctx.concealed);
@@ -314,11 +406,11 @@ WinScore? _scoreChiitoi(WinContext ctx, List<int> counts) {
     );
   }
 
-  yaku.add(const YakuItem('七対子', 2));
+  yaku.add(_yaku('七対子'));
   _addStateYaku(ctx, yaku);
-  if (allTiles.every(Tile.isSimple)) yaku.add(const YakuItem('断么九', 1));
+  if (allTiles.every(Tile.isSimple)) yaku.add(_yaku('断么九'));
   if (allTiles.every(Tile.isTerminalOrHonor)) {
-    yaku.add(const YakuItem('混老頭', 2));
+    yaku.add(_yaku('混老頭'));
   }
   _addFlushYaku(allTiles, isMenzen: true, yaku: yaku);
 
@@ -331,16 +423,16 @@ WinScore? _scoreChiitoi(WinContext ctx, List<int> counts) {
 /// リーチ・ツモ・海底等の状況役(通常役)
 void _addStateYaku(WinContext ctx, List<YakuItem> yaku) {
   if (ctx.isDoubleRiichi) {
-    yaku.add(const YakuItem('ダブル立直', 2));
+    yaku.add(_yaku('ダブル立直'));
   } else if (ctx.isRiichi) {
-    yaku.add(const YakuItem('立直', 1));
+    yaku.add(_yaku('立直'));
   }
-  if (ctx.isIppatsu) yaku.add(const YakuItem('一発', 1));
-  if (ctx.isMenzen && ctx.isTsumo) yaku.add(const YakuItem('門前清自摸和', 1));
-  if (ctx.isHaitei) yaku.add(const YakuItem('海底摸月', 1));
-  if (ctx.isHoutei) yaku.add(const YakuItem('河底撈魚', 1));
-  if (ctx.isRinshan) yaku.add(const YakuItem('嶺上開花', 1));
-  if (ctx.isChankan) yaku.add(const YakuItem('搶槓', 1));
+  if (ctx.isIppatsu) yaku.add(_yaku('一発'));
+  if (ctx.isMenzen && ctx.isTsumo) yaku.add(_yaku('門前清自摸和'));
+  if (ctx.isHaitei) yaku.add(_yaku('海底摸月'));
+  if (ctx.isHoutei) yaku.add(_yaku('河底撈魚'));
+  if (ctx.isRinshan) yaku.add(_yaku('嶺上開花'));
+  if (ctx.isChankan) yaku.add(_yaku('搶槓'));
 }
 
 void _addStateYakuman(WinContext ctx, List<YakuItem> yakuman) {
@@ -365,19 +457,16 @@ void _addFlushYaku(
   }
   if (suits.length == 1) {
     if (hasHonor) {
-      yaku.add(YakuItem('混一色', isMenzen ? 3 : 2));
+      yaku.add(_yaku('混一色', menzen: isMenzen));
     } else {
-      yaku.add(YakuItem('清一色', isMenzen ? 6 : 5));
+      yaku.add(_yaku('清一色', menzen: isMenzen));
     }
   }
 }
 
 /// ドラ・赤ドラ・裏ドラ(手の内+副露の生牌から数える)
 int _addDora(WinContext ctx, List<YakuItem> yaku) {
-  final raw = <int>[...ctx.concealed];
-  for (final m in ctx.melds) {
-    raw.addAll(m.tiles);
-  }
+  final raw = [...ctx.concealed, ...meldTilesOf(ctx.melds)];
   final dora = countDora(raw, ctx.doraIndicators);
   final red = raw.where(Tile.isRed).length;
   final ura = (ctx.isRiichi || ctx.isDoubleRiichi)
@@ -398,23 +487,7 @@ WinScore? _scoreStandard(
   final winKind = Tile.normalize(ctx.winTile);
 
   // 待ちの形
-  _WaitType wait;
-  if (placementUnit == -1) {
-    wait = _WaitType.tanki;
-  } else {
-    final u = decomp.units[placementUnit];
-    if (!u.isRun) {
-      wait = _WaitType.shanpon;
-    } else if (winKind == u.tile + 1) {
-      wait = _WaitType.kanchan;
-    } else if (winKind == u.tile + 2 && Tile.number(u.tile) == 1) {
-      wait = _WaitType.penchan; // 12 + 3
-    } else if (winKind == u.tile && Tile.number(u.tile) == 7) {
-      wait = _WaitType.penchan; // 89 + 7
-    } else {
-      wait = _WaitType.ryanmen;
-    }
-  }
+  final wait = _waitTypeOf(decomp, placementUnit, winKind);
 
   // 面子リスト(手の内+副露)
   final units = <_Unit>[];
@@ -502,29 +575,28 @@ WinScore? _scoreStandard(
   _addStateYaku(ctx, yaku);
 
   // 平和
-  final pairIsYakuhai =
-      Tile.isDragon(pair) ||
-      pair == windTile(ctx.seatWind) ||
-      pair == windTile(ctx.roundWind);
   final isPinfu =
       isMenzen &&
-      runs.length == 4 &&
-      !pairIsYakuhai &&
-      wait == _WaitType.ryanmen;
-  if (isPinfu) yaku.add(const YakuItem('平和', 1));
+      _isPinfuForm(
+        decomp,
+        wait,
+        windTile(ctx.seatWind),
+        windTile(ctx.roundWind),
+      );
+  if (isPinfu) yaku.add(_yaku('平和'));
 
-  if (allTiles.every(Tile.isSimple)) yaku.add(const YakuItem('断么九', 1));
+  if (allTiles.every(Tile.isSimple)) yaku.add(_yaku('断么九'));
 
   // 役牌
   for (final u in triplets) {
     if (Tile.isDragon(u.tile)) {
-      yaku.add(YakuItem('役牌 ${Tile.displayName(u.tile)}', 1));
+      yaku.add(YakuItem('役牌 ${Tile.displayName(u.tile)}', yakuHanOf('役牌')));
     }
     if (u.tile == windTile(ctx.seatWind)) {
-      yaku.add(YakuItem('自風 ${windNames[ctx.seatWind]}', 1));
+      yaku.add(YakuItem('自風 ${windNames[ctx.seatWind]}', yakuHanOf('役牌')));
     }
     if (u.tile == windTile(ctx.roundWind)) {
-      yaku.add(YakuItem('場風 ${windNames[ctx.roundWind]}', 1));
+      yaku.add(YakuItem('場風 ${windNames[ctx.roundWind]}', yakuHanOf('役牌')));
     }
   }
 
@@ -539,9 +611,9 @@ WinScore? _scoreStandard(
       }
     }
     if (peikou >= 2) {
-      yaku.add(const YakuItem('二盃口', 3));
+      yaku.add(_yaku('二盃口'));
     } else if (peikou == 1) {
-      yaku.add(const YakuItem('一盃口', 1));
+      yaku.add(_yaku('一盃口'));
     }
   }
 
@@ -556,7 +628,7 @@ WinScore? _scoreStandard(
         found = true;
       }
     }
-    if (found) yaku.add(YakuItem('三色同順', isMenzen ? 2 : 1));
+    if (found) yaku.add(_yaku('三色同順', menzen: isMenzen));
   }
 
   // 三色同刻
@@ -573,7 +645,7 @@ WinScore? _scoreStandard(
         found = true;
       }
     }
-    if (found) yaku.add(const YakuItem('三色同刻', 2));
+    if (found) yaku.add(_yaku('三色同刻'));
   }
 
   // 一気通貫
@@ -588,20 +660,20 @@ WinScore? _scoreStandard(
         found = true;
       }
     }
-    if (found) yaku.add(YakuItem('一気通貫', isMenzen ? 2 : 1));
+    if (found) yaku.add(_yaku('一気通貫', menzen: isMenzen));
   }
 
   // 混老頭 / 対々和 / 三暗刻 / 三槓子
   final allTerminalOrHonor = allTiles.every(Tile.isTerminalOrHonor);
-  if (allTerminalOrHonor) yaku.add(const YakuItem('混老頭', 2));
-  if (triplets.length == 4) yaku.add(const YakuItem('対々和', 2));
-  if (closedTriplets == 3) yaku.add(const YakuItem('三暗刻', 2));
-  if (kans == 3) yaku.add(const YakuItem('三槓子', 2));
+  if (allTerminalOrHonor) yaku.add(_yaku('混老頭'));
+  if (triplets.length == 4) yaku.add(_yaku('対々和'));
+  if (closedTriplets == 3) yaku.add(_yaku('三暗刻'));
+  if (kans == 3) yaku.add(_yaku('三槓子'));
 
   // 小三元
   if (triplets.where((u) => Tile.isDragon(u.tile)).length == 2 &&
       Tile.isDragon(pair)) {
-    yaku.add(const YakuItem('小三元', 2));
+    yaku.add(_yaku('小三元'));
   }
 
   // チャンタ・純チャン(混老頭と複合しない: 順子を含む場合のみ)
@@ -612,9 +684,9 @@ WinScore? _scoreStandard(
     if (allUnitsHaveTH) {
       final noHonor = allTiles.every((t) => !Tile.isHonor(t));
       if (noHonor) {
-        yaku.add(YakuItem('純全帯么九', isMenzen ? 3 : 2));
+        yaku.add(_yaku('純全帯么九', menzen: isMenzen));
       } else {
-        yaku.add(YakuItem('全帯么九', isMenzen ? 2 : 1));
+        yaku.add(_yaku('全帯么九', menzen: isMenzen));
       }
     }
   }
@@ -680,6 +752,10 @@ int countDora(Iterable<int> tiles, List<int> indicators) {
   }
   return n;
 }
+
+/// ドラと赤ドラの合計枚数(裏ドラは含まない)。手の価値の概算や副露の評価に使う。
+int doraAndRedCount(List<int> tiles, List<int> indicators) =>
+    countDora(tiles, indicators) + tiles.where(Tile.isRed).length;
 
 /// 牌種 [kind] を刻子にしたときの役牌の翻数(三元牌 1、自風・場風は重なれば 2)。
 /// [seatWindTile] / [roundWindTile] は風牌そのもの(windTile(風))。0 なら役牌でない。

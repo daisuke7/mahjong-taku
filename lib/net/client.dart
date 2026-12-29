@@ -163,6 +163,9 @@ class ClientSession implements GameSession {
             ),
           );
         }
+      case 'closed':
+        // ホストが開始前に部屋を閉じた(切断として扱う)
+        _channel?.close();
       case 'kick':
         if (!_kicked.isCompleted) {
           _kicked.complete(msg['reason'] as String? ?? '接続を拒否されました');

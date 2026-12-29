@@ -67,7 +67,8 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
 /// - changes: 4席の増減(この和了1件分)
 /// - declared: 供託を除く申告点(表示用。ツモの責任払いは本場込み)
 /// - label: 支払い表示('満貫 8000' など。ツモの責任払いでは空)
-({List<int> changes, int declared, String label}) winPayout({
+/// - hasPao: 責任払いが適用されたか
+({List<int> changes, int declared, String label, bool hasPao}) winPayout({
   required WinScore score,
   required int seat,
   required int dealer,
@@ -116,7 +117,7 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
         declared += sub.declared;
       }
       changes[seat] = declared + riichiSticks * 1000;
-      return (changes: changes, declared: declared, label: '');
+      return (changes: changes, declared: declared, label: '', hasPao: hasPao);
     }
     final payment = calcPayment(
       score: score,
@@ -132,7 +133,12 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
           : payment.tsumoDealer;
     }
     changes[seat] = payment.total;
-    return (changes: changes, declared: payment.declared, label: payment.label);
+    return (
+      changes: changes,
+      declared: payment.declared,
+      label: payment.label,
+      hasPao: hasPao,
+    );
   }
 
   final payment = calcPayment(
@@ -150,7 +156,12 @@ bool kanAllowed({required int kanCount, required int wallRemaining}) =>
     changes[fromSeat] += paoShare;
     changes[paoSeat] -= paoShare;
   }
-  return (changes: changes, declared: payment.declared, label: payment.label);
+  return (
+    changes: changes,
+    declared: payment.declared,
+    label: payment.label,
+    hasPao: hasPao,
+  );
 }
 
 /// 流局のノーテン罰符(場3000点)。全員テンパイ・全員ノーテンは移動なし。

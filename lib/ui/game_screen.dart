@@ -1002,7 +1002,7 @@ class _GameScreenState extends State<GameScreen> {
   /// 席が -1(流局など特定の席が無い場合)は中央。
   Alignment _bannerAlignment(int seat, int youSeat) {
     if (seat < 0) return const Alignment(0.0, -0.15);
-    return switch ((seat - youSeat + 4) % 4) {
+    return switch (relativeSeatOf(seat, youSeat)) {
       // 自分: 顔文字は左下。バナーは右下にずらす
       0 => const Alignment(0.45, 0.52),
       // 下家(右): 顔文字は右の中段。バナーは右の上段へ
@@ -1026,7 +1026,7 @@ class _GameScreenState extends State<GameScreen> {
     return [
       for (final entry in _activeEmotes.entries)
         Align(
-          alignment: _offFold(switch ((entry.key - view.youSeat + 4) % 4) {
+          alignment: _offFold(switch (relativeSeatOf(entry.key, view.youSeat)) {
             0 => const Alignment(-0.5, 0.52), // 自分(下・左寄せで手牌/ボタンを避ける)
             1 => const Alignment(0.85, 0.02), // 下家(右)
             2 => const Alignment(0.0, -0.74), // 対面(上)
@@ -1078,71 +1078,25 @@ class _GameScreenState extends State<GameScreen> {
     final handW = lay.handW;
     final me = view.players[view.youSeat];
 
-    // 上家・下家・中央の列(対面の河 → 中央パネル → 自分の河)。
     // 横長では画面全体、縦長では上部の正方形に置く。
-    final seats = <Widget>[
-      // 左
-      Align(
-        alignment: Alignment.centerLeft,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: RotatedBox(
-            quarterTurns: 1,
-            child: _seatArea(
-              view,
-              3,
-              riverW,
-              showHidden: true,
-              foldGap: lay.isPortrait ? lay.foldGap : 0,
-            ),
-          ),
-        ),
+    final seats = TableSeats(
+      lay: lay,
+      // 横長では手牌の上の領域に収める
+      bottom: lay.isPortrait ? 0 : lay.handH + 12,
+      seat: (rel, foldGap) => _seatArea(
+        view,
+        rel,
+        riverW,
+        showHidden: rel != 0,
+        // 縦長では自分の副露を手牌の上の帯に置く
+        omitSelfMelds: rel == 0 && lay.isPortrait,
+        foldGap: foldGap,
       ),
-      // 右
-      Align(
-        alignment: Alignment.centerRight,
-        child: Padding(
-          padding: const EdgeInsets.only(right: 4),
-          child: RotatedBox(
-            quarterTurns: 3,
-            child: _seatArea(
-              view,
-              1,
-              riverW,
-              showHidden: true,
-              foldGap: lay.isPortrait ? lay.foldGap : 0,
-            ),
-          ),
-        ),
+      panel: (part) => GestureDetector(
+        onTap: () => showRankTable(context, view),
+        child: CenterPanel(view: view, scale: lay.centerScale, part: part),
       ),
-      Positioned.fill(
-        child: CenterStack(
-          lay: lay,
-          // 横長では手牌の上の領域に収める
-          bottom: lay.isPortrait ? 0 : lay.handH + 12,
-          across: _seatArea(
-            view,
-            2,
-            riverW,
-            showHidden: true,
-            foldGap: lay.isPortrait ? 0 : lay.foldGap,
-          ),
-          mine: _seatArea(
-            view,
-            0,
-            riverW,
-            showHidden: false,
-            // 縦長では自分の副露を手牌の上の帯に置く
-            omitSelfMelds: lay.isPortrait,
-            foldGap: lay.isPortrait ? 0 : lay.foldGap,
-          ),
-          panel: (part) => GestureDetector(
-            onTap: () => showRankTable(context, view),
-            child: CenterPanel(view: view, scale: lay.centerScale, part: part),
-          ),
-        ),
-      ),
-    ];
+    );
 
     // リーチ選択中は候補牌の上に待ち表示が出る(_riichiWaitLabel のミニ牌+
     // 残り枚数の高さ ≒ handW * 1.2)ので、その高さぶん操作ボタンを持ち上げる。
@@ -1172,7 +1126,7 @@ class _GameScreenState extends State<GameScreen> {
 
     if (!lay.isPortrait) {
       return [
-        _region(rightInset, seats),
+        _region(rightInset, [Positioned.fill(child: seats)]),
         hand,
         _region(rightInset, [
           if (lay.tooNarrow)
@@ -1215,10 +1169,7 @@ class _GameScreenState extends State<GameScreen> {
     // 縦長: 正方形の卓 / 「操作ボタン + 自分の副露」の帯 / 手牌
     return [
       _region(rightInset, [
-        Positioned.fromRect(
-          rect: lay.tableRect,
-          child: Stack(children: seats),
-        ),
+        Positioned.fromRect(rect: lay.tableRect, child: seats),
         Positioned(
           left: max(8, lay.handLeft),
           right: 8,
@@ -1320,11 +1271,8 @@ class _GameScreenState extends State<GameScreen> {
     // 赤く光らせる。リーチ選択中(黄枠)・リーチ後(ツモ切りのみ)は出さない。
     int? attackTile;
     if (myTurn && !_riichiMode && !prompt.riichiLocked) {
-      final t = attackGlowTile(view);
-      // 喰い替え禁止で切れない牌は光らせない
-      if (t != null && !prompt.forbiddenDiscards.contains(Tile.normalize(t))) {
-        attackTile = t;
-      }
+      // 喰い替え禁止の牌は除き、切れる牌の中の最善を光らせる
+      attackTile = attackGlowTile(view, forbidden: prompt.forbiddenDiscards);
     }
 
     // リーチ選択中は、切る牌ごとに待ちが変わるので候補牌の上に待ちを表示する。
@@ -1376,8 +1324,11 @@ class _GameScreenState extends State<GameScreen> {
               drawn: isDrawn, // ツモ牌 → 緑の点滅
               forbidden: forbidden, // 切れない牌 → 薄い灰色
               // 現物 → 青の点滅(全脅威に通る=濃い/リーチにのみ現物=薄い)
-              glowSafe: genbutsu.strong.contains(Tile.normalize(tile)),
-              glowSafeFaint: genbutsu.faint.contains(Tile.normalize(tile)),
+              // 切れない牌には出さない
+              glowSafe:
+                  !forbidden && genbutsu.strong.contains(Tile.normalize(tile)),
+              glowSafeFaint:
+                  !forbidden && genbutsu.faint.contains(Tile.normalize(tile)),
               // 最攻撃打牌 → 赤の点滅。濃い青(現物)と同時なら攻守一致の
               // 回転ボーダー、薄い青と同時なら赤優先(TileWidget側で解決)
               glowAttack: attackTile != null && tile == attackTile,
@@ -1422,25 +1373,11 @@ class _GameScreenState extends State<GameScreen> {
     if (foldGap <= 0) return row([...tiles, ...drawn]);
     // ツモ牌の枠を含めて半分ずつ(14 枚なら 7 枚ずつ)に分ける
     final left = (tiles.length + 2) ~/ 2;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomRight,
-            heightFactor: 1,
-            child: row(tiles.take(left).toList()),
-          ),
-        ),
-        SizedBox(width: foldGap),
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            heightFactor: 1,
-            child: row([...tiles.skip(left), ...drawn]),
-          ),
-        ),
-      ],
+    return FoldSplit(
+      gap: foldGap,
+      alignBottom: true,
+      left: row(tiles.take(left).toList()),
+      right: row([...tiles.skip(left), ...drawn]),
     );
   }
 
@@ -1501,7 +1438,11 @@ class _GameScreenState extends State<GameScreen> {
           _actionButton(
             '💡',
             const Color(0xFF37474F),
-            () => showAdviceDialog(context, view),
+            () => showAdviceDialog(
+              context,
+              view,
+              forbidden: turn.forbiddenDiscards,
+            ),
           ),
         );
       }

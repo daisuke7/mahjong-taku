@@ -20,6 +20,7 @@ import '../engine/models.dart';
 import '../engine/safety.dart';
 import '../engine/score.dart';
 import '../engine/tile.dart';
+import '../engine/yaku.dart';
 import '../paifu/ghost.dart';
 import '../paifu/paifu_db.dart';
 
@@ -28,7 +29,7 @@ const jevModel = 'jev-latest';
 
 /// 席の相対位置の名前(自分から見て)
 String relativeSeatName(int me, int other) =>
-    const ['自分', '下家', '対面', '上家'][(other - me + 4) % 4];
+    const ['自分', '下家', '対面', '上家'][relativeSeatOf(other, me)];
 
 String _meldLabel(Meld m, int me) {
   final tiles = m.tiles.map(Tile.dbNotation).join(' ');
@@ -50,8 +51,7 @@ String riverTileLabel(DiscardInfo d) =>
 /// 自分視点の state を組み立てる(他家の手牌・山・裏ドラは含めない)。
 Map<String, dynamic> buildState(GameView view) {
   final me = view.youSeat;
-  final hand = [...view.hand]
-    ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+  final hand = [...view.hand]..sort(Tile.compare);
   final myTurn = view.players[me].discards.length + 1;
   Map<String, dynamic> playerEntry(int s) {
     final p = view.players[s];
@@ -102,25 +102,25 @@ Map<String, dynamic> candidateFeatures({
 }) {
   final me = view.youSeat;
   final meldCount = view.players[me].melds.length;
-  final after = List<int>.from(fullHand)..remove(tile);
-  final counts = toCounts(after);
-  final shanten = calcShanten(counts, meldCount: meldCount);
-  final ukeire = ukeireMap(
-    counts,
+  final (:shanten, :ukeire) = ukeireAfterDiscard(
+    view,
+    fullHand,
+    tile,
     meldCount: meldCount,
-    shanten: shanten,
-    remainingOf: (k) => remainingOf(k, view, after),
   );
-  final tiles = ukeire.values.fold(0, (a, b) => a + b);
   final doraKinds = Tile.doraKinds(view.doraIndicators);
   final kind = Tile.normalize(tile);
   return {
     '切った後のシャンテン数': shanten,
     '受け入れ種類数': ukeire.length,
-    '受け入れ枚数': tiles,
+    '受け入れ枚数': ukeireTotal(ukeire),
     if (shanten == 0)
       '待ち': [
-        for (final w in calcWaits(counts, meldCount: meldCount))
+        for (final w in calcLiveWaits(
+          toCounts(fullHand)..[Tile.normalize(tile)] -= 1,
+          toCounts(meldTilesOf(view.players[me].melds)),
+          meldCount: meldCount,
+        ))
           '${Tile.dbNotation(w)}(残り${ukeire[w] ?? 0}枚)',
       ],
     if (shanten == 0)
@@ -131,7 +131,7 @@ Map<String, dynamic> candidateFeatures({
     if (threats.isNotEmpty)
       'リーチ者への安全度(100=現物)': {
         for (final t in threats)
-          relativeSeatName(me, t): safetyVs(kind, t, after, view),
+          relativeSeatName(me, t): safetyVs(kind, t, fullHand, view),
       },
     if (doraKinds.contains(kind)) 'ドラ': true,
     if (Tile.isRed(tile)) '赤ドラ': true,
@@ -139,18 +139,12 @@ Map<String, dynamic> candidateFeatures({
   };
 }
 
-/// リーチ中の他家の席
-List<int> riichiThreats(GameView view) => [
-  for (var s = 0; s < 4; s++)
-    if (s != view.youSeat && view.players[s].riichi) s,
-];
-
 /// 打牌選択の候補(実牌値。赤と通常は別候補。喰い替え禁止は除く)
 List<int> discardCandidates(GameView view, TurnPrompt prompt) {
   final full = [...view.hand, ?prompt.drawnTile];
   final seen = <int>{};
   final out = <int>[];
-  for (final t in full..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b))) {
+  for (final t in full..sort(Tile.compare)) {
     if (prompt.forbiddenDiscards.contains(Tile.normalize(t))) continue;
     if (seen.add(t)) out.add(t);
   }
@@ -193,7 +187,7 @@ Future<Map<String, dynamic>?> buildTurnRecord({
   final candidates = discardCandidates(view, prompt);
   if (candidates.length < 2) return null;
   final full = [...view.hand, ?prompt.drawnTile];
-  final threats = riichiThreats(view);
+  final threats = riichiOpponents(view);
   final features = <String, dynamic>{};
   for (final t in candidates) {
     features[Tile.dbNotation(t)] = candidateFeatures(
@@ -271,8 +265,11 @@ Future<Map<String, dynamic>?> buildTurnRecord({
   };
 }
 
+String _chiKey(List<int> tiles) =>
+    'chi_${(tiles.map(Tile.dbNotation).toList()..sort()).join('')}';
+
 String reactKey(ReactAction a) => switch (a.type) {
-  'chi' => 'chi_${(a.tiles.map(Tile.dbNotation).toList()..sort()).join('')}',
+  'chi' => _chiKey(a.tiles),
   _ => a.type,
 };
 
@@ -297,8 +294,7 @@ Future<Map<String, dynamic>?> buildReactRecord({
     if (prompt.canPon) 'pon': 'ポンする',
     if (prompt.canKan) 'kan': '大明槓する',
     for (final o in prompt.chiOptions)
-      'chi_${(o.map(Tile.dbNotation).toList()..sort()).join('')}':
-          '手牌の ${o.map(Tile.dbNotation).join(' ')} でチーする',
+      _chiKey(o): '手牌の ${o.map(Tile.dbNotation).join(' ')} でチーする',
   };
   final proKey = reactKey(scripted);
   if (!criteria.containsKey(proKey)) return null;
@@ -322,24 +318,17 @@ Future<Map<String, dynamic>?> buildReactRecord({
         meldCount: meldCountNow + 1,
       ),
     for (final o in prompt.chiOptions)
-      'chi_${(o.map(Tile.dbNotation).toList()..sort()).join('')}':
-          bestShantenAfterDiscard(
-            without(view.hand, o.map(Tile.normalize).toList()),
-            meldCount: meldCountNow + 1,
-          ),
+      _chiKey(o): bestShantenAfterDiscard(
+        without(view.hand, o.map(Tile.normalize).toList()),
+        meldCount: meldCountNow + 1,
+      ),
   };
   final isYakuhai =
-      Tile.isDragon(kind) ||
-      kind == windTile(view.seatWind(me)) ||
-      kind == windTile(view.roundWind);
+      yakuhaiHan(kind, windTile(view.seatWind(me)), windTile(view.roundWind)) >
+      0;
   final doraKinds = Tile.doraKinds(view.doraIndicators);
-  final allTiles = [
-    ...view.hand,
-    for (final m in view.players[me].melds) ...m.tiles,
-  ];
-  final handValue =
-      allTiles.where((t) => doraKinds.contains(Tile.normalize(t))).length +
-      allTiles.where(Tile.isRed).length;
+  final allTiles = [...view.hand, ...meldTilesOf(view.players[me].melds)];
+  final handValue = doraAndRedCount(allTiles, view.doraIndicators);
   state['他家の打牌'] = {
     '誰': relativeSeatName(me, prompt.fromSeat),
     '牌': Tile.dbNotation(prompt.tile),
@@ -370,12 +359,12 @@ Future<Map<String, dynamic>?> buildReactRecord({
     'cpu': {'call': reactKey(cpuAction)},
     'meta': {
       'shanten': shantenNow,
-      'threat': riichiThreats(view).isNotEmpty,
+      'threat': riichiOpponents(view).isNotEmpty,
       'wall': view.wallRemaining,
       'turn': view.players[seat].discards.length + 1,
       'shanten_after': shantenAfter,
       'yakuhai': isYakuhai,
-      'menzen': meldCountNow == 0,
+      'menzen': isMenzenWith(view.players[me].melds),
       'hand_value': handValue,
       'tile_is_dora': doraKinds.contains(kind) || Tile.isRed(prompt.tile),
     },

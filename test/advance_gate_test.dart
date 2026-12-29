@@ -5,22 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/game_engine.dart';
 import 'package:mahjong_taku/engine/models.dart';
 
-/// ビューを記録するダミーエージェント(人間/CPU両用)
-class _RecordingAgent implements PlayerAgent {
-  final List<GameView> views = [];
-  @override
-  void onView(GameView view) => views.add(view);
-  @override
-  Future<TurnAction> onTurn(TurnPrompt prompt) async =>
-      TurnAction.discard(prompt.drawnTile ?? 0);
-  @override
-  Future<ReactAction> onReact(ReactPrompt prompt) async =>
-      const ReactAction.pass();
-  @override
-  void onEmote(int seat, int emoji) {}
-}
+import 'helpers.dart' show RecordingAgent;
 
-GameView _lastHandEnd(_RecordingAgent a) =>
+GameView _lastHandEnd(RecordingAgent a) =>
     a.views.lastWhere((v) => v.phase == 'handEnd');
 
 void main() {
@@ -34,7 +21,7 @@ void main() {
         advanceDelayMs: 3000,
         seed: 3,
       );
-      final observer = _RecordingAgent();
+      final observer = RecordingAgent();
       engine.setAgent(0, observer);
       for (var i = 1; i < 4; i++) {
         engine.setAgent(i, observer);
@@ -75,9 +62,9 @@ void main() {
         advanceDelayMs: 3000,
         seed: 5,
       );
-      final a0 = _RecordingAgent();
-      final a1 = _RecordingAgent();
-      final cpu = _RecordingAgent();
+      final a0 = RecordingAgent();
+      final a1 = RecordingAgent();
+      final cpu = RecordingAgent();
       engine.setAgent(0, a0);
       engine.setAgent(1, a1);
       engine.setAgent(2, cpu);
@@ -85,7 +72,7 @@ void main() {
       unawaited(engine.run());
       async.flushMicrotasks();
 
-      String key(_RecordingAgent a) {
+      String key(RecordingAgent a) {
         final v = _lastHandEnd(a);
         return '${v.roundWind}-${v.kyoku}-${v.honba}';
       }
@@ -129,7 +116,7 @@ void main() {
         advanceDelayMs: 3000,
         seed: 9,
       );
-      final a = _RecordingAgent();
+      final a = RecordingAgent();
       for (var i = 0; i < 4; i++) {
         engine.setAgent(i, a);
       }

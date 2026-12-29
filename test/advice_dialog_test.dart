@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/ui/widgets/advice_dialog.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 void main() {
   // 横画面と縦画面(iPhone 17 縦・SE 縦)
@@ -53,7 +53,8 @@ void main() {
           home: Builder(
             builder: (ctx) => Scaffold(
               body: TextButton(
-                onPressed: () => showAdviceDialog(ctx, view),
+                onPressed: () =>
+                    showAdviceDialog(ctx, view, forbidden: const []),
                 child: const Text('open'),
               ),
             ),
@@ -77,4 +78,49 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('待ち牌を自分で使い切った形は「テンパイ!」と表示しない', (tester) async {
+    // 1111m の1枚が単騎待ちに残る形。5枚目の1mは無いのでノーテン
+    final view = GameView(
+      youSeat: 0,
+      dealer: 0,
+      roundWind: 0,
+      kyoku: 1,
+      honba: 0,
+      riichiSticks: 0,
+      wallRemaining: 40,
+      currentSeat: 1,
+      scores: const [25000, 25000, 25000, 25000],
+      doraIndicators: tiles('9p'),
+      hand: tiles('1111m234p567p789s'),
+      players: List.generate(
+        4,
+        (i) => PlayerView(
+          name: 'P$i',
+          isCpu: true,
+          connected: true,
+          riichi: false,
+          handCount: 13,
+          melds: const [],
+          discards: const [],
+        ),
+      ),
+      phase: 'playing',
+      currentStats: GameStats.zero(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () => showAdviceDialog(ctx, view, forbidden: const []),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('テンパイ!'), findsNothing);
+    expect(find.textContaining('ノーテン'), findsOneWidget);
+  });
 }

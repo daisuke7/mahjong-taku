@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import '../engine/kyoku_progress.dart';
 import '../engine/models.dart';
 import '../engine/display_text.dart';
 import '../engine/paifu_record.dart';
@@ -147,9 +148,7 @@ class ReplaySession implements GameSession {
         _kyokuIndex = i;
         // 局開始時の点数・スタッツはDBの記録から引き直す
         // (シークしても正しくつながり、二重加算もしない)
-        _scores = i == 0
-            ? List.filled(4, mleagueStartScore)
-            : _seatScores(_db.kyokuEndScores(kyokus[i - 1].id));
+        _scores = kyokuStartScores(_db, _players, kyokus, i);
         _loadStats(beforeKyokuId: kyokus[i].id);
         await _playKyoku(kyokus[i]);
       }
@@ -249,7 +248,7 @@ class ReplaySession implements GameSession {
         riichiSticks: k.reachSticks,
         scores: _kyokuStartScores,
         baseWallRemaining: base.wallRemaining,
-        baseDiscards: base.players.fold(0, (n, p) => n + p.discards.length),
+        baseDiscards: totalDiscards(base),
         statWins: [..._stats.wins],
         statRiichis: [..._stats.riichis],
         statDealIns: [..._stats.dealIns],
@@ -290,11 +289,11 @@ class ReplaySession implements GameSession {
     if (_disposed || _ghost == null) return;
     if (!_ghostCaughtUp) {
       final base = _ghostBaseView!;
-      int discards(GameView g) =>
-          g.players.fold(0, (n, p) => n + p.discards.length);
-      if (v.wallRemaining < base.wallRemaining ||
-          (v.wallRemaining == base.wallRemaining &&
-              discards(v) >= discards(base))) {
+      if (ghostCaughtUp(
+        v,
+        baseWallRemaining: base.wallRemaining,
+        baseDiscards: totalDiscards(base),
+      )) {
         _ghostCaughtUp = true;
       } else {
         return;
@@ -566,9 +565,11 @@ class ReplaySession implements GameSession {
       for (final w in wins) w.seat: w.hand,
       for (final s in tenpaiSeats) s: _ks.handWithDrawn(s),
     };
-    final dealerContinues = wins.isNotEmpty
-        ? wins.any((w) => w.seat == _dealer)
-        : tenpaiSeats.contains(_dealer);
+    final dealerContinues = dealerContinuesAfter(
+      dealer: _dealer,
+      winners: [for (final w in wins) w.seat],
+      tenpaiSeats: tenpaiSeats,
+    );
     final result = HandResult(
       type: wins.isNotEmpty ? 'win' : 'draw',
       wins: wins,
@@ -643,12 +644,9 @@ class ReplaySession implements GameSession {
     final seat = _seatOf[ev.actorPlayerId]!;
     final isTsumo = ev.type == 'tsumo';
     final from = isTsumo ? -1 : (_seatOf[ev.targetPlayerId] ?? -1);
-    // ツモ和了の winning_tile は 't' プレフィックス付き(例 't3m')
-    final winTile = Tile.parse(ev.winningTile!.replaceFirst(RegExp('^t'), ''))
-        .single;
+    final winTile = ev.winningTileValue;
     // 手の内: ツモならツモ牌が和了牌なので手牌+和了牌でそろう
-    final hand = [..._ks.hands[seat], winTile]
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    final hand = [..._ks.hands[seat], winTile]..sort(Tile.compare);
     final label = limitLabelFromDescription(ev.description);
     _stats.wins[seat]++;
     if (!isTsumo && from >= 0) _stats.dealIns[from]++;

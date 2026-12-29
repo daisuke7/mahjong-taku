@@ -203,9 +203,7 @@ List<_ScriptEntry> _buildScript(List<PaifuEvent> events, Map<int, int> seatOf) {
       case 'ron':
         final s = seatOf[ev.actorPlayerId]!;
         final target = seatOf[ev.targetPlayerId] ?? -1;
-        final winTile = Tile.parse(
-          ev.winningTile!.replaceFirst(RegExp('^t'), ''),
-        ).single;
+        final winTile = ev.winningTileValue;
         entries.add(
           _ScriptEntry.react(
             i,
@@ -221,6 +219,19 @@ List<_ScriptEntry> _buildScript(List<PaifuEvent> events, Map<int, int> seatOf) {
   }
   return entries;
 }
+
+/// 4 家の河の合計枚数。
+int totalDiscards(GameView v) =>
+    v.players.fold(0, (n, p) => n + p.discards.length);
+
+/// ゴーストの早送り再現が、突入した局面(ポーズ位置)まで追いついたか。
+bool ghostCaughtUp(
+  GameView v, {
+  required int baseWallRemaining,
+  required int baseDiscards,
+}) =>
+    v.wallRemaining < baseWallRemaining ||
+    (v.wallRemaining == baseWallRemaining && totalDiscards(v) >= baseDiscards);
 
 class _GhostScript {
   final List<List<_ScriptEntry>> _bySeat;
@@ -250,12 +261,11 @@ class _GhostScript {
   bool isLive(GameView? v) {
     if (_live) return true;
     if (v == null) return false;
-    final d = v.players.fold(0, (n, p) => n + p.discards.length);
-    if (v.wallRemaining < baseWallRemaining ||
-        (v.wallRemaining == baseWallRemaining && d >= baseDiscards)) {
-      _live = true;
-    }
-    return _live;
+    return _live = ghostCaughtUp(
+      v,
+      baseWallRemaining: baseWallRemaining,
+      baseDiscards: baseDiscards,
+    );
   }
 
   _ScriptEntry? peek(int seat) {

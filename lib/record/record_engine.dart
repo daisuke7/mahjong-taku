@@ -11,7 +11,9 @@
 /// 点数・役・親移動・積み棒はすべてMリーグルール実装(engine部品)が自動処理。
 library;
 
+import '../engine/kyoku_progress.dart';
 import '../engine/meld.dart';
+import '../engine/models.dart' show relativeSeatOf;
 import '../engine/display_text.dart';
 import '../engine/paifu_record.dart';
 import '../engine/payout.dart';
@@ -320,6 +322,15 @@ class RecordEngine {
 
   int get dealer => (kyokuNum - 1) % 4;
   String get roundLabel => kyokuLabel(roundWind, kyokuNum);
+
+  /// 「東1局 0本場」。
+  String get roundHonbaLabel => kyokuLabel(
+    roundWind,
+    kyokuNum,
+    honba: honba,
+    alwaysHonba: true,
+    honbaSep: ' ',
+  );
   bool get canUndo => events.isNotEmpty;
   int get sticksOnTable => carriedSticks + acceptedRiichis;
 
@@ -609,22 +620,19 @@ class RecordEngine {
     exportedKyokus.add(_exportKyoku());
     scores = r.endScores;
     carriedSticks = r.type == 'win' ? 0 : sticksOnTable;
-    if (r.dealerContinues) {
-      honba++;
-    } else {
-      honba = r.type == 'win' ? 0 : honba + 1;
-      kyokuNum++;
-      if (kyokuNum > 4) {
-        kyokuNum = 1;
-        roundWind = (roundWind + 1) % 4;
-      }
-    }
+    final next = nextKyokuOf(
+      (roundWind: roundWind, kyokuNum: kyokuNum, honba: honba),
+      isWin: r.type == 'win',
+      dealerContinues: r.dealerContinues,
+    );
+    roundWind = next.roundWind;
+    kyokuNum = next.kyokuNum;
+    honba = next.honba;
     _reset();
   }
 
   /// いま終わった局で半荘が終わりうるか(南4局以降)
-  bool get isAllLastEnd =>
-      result != null && (roundWind > 1 || (roundWind == 1 && kyokuNum == 4));
+  bool get isAllLastEnd => result != null && isFinalKyoku(roundWind, kyokuNum);
 
   /// 保存用JSON(MyPaifuStore と同じ形)。[settle] で順位・ポイント確定。
   /// 進行中の局が終わっていれば含める(nextKyoku 前でも保存できる)。
@@ -660,16 +668,9 @@ class RecordEngine {
       final pot = result != null
           ? (result!.type == 'win' ? 0 : sticksOnTable)
           : carriedSticks;
-      final settled = settleGame(scores: lastScores, pot: pot);
-      game['results'] = [
-        for (var i = 0; i < 4; i++)
-          {
-            'player_id': i,
-            'score': settled.finalScores[i],
-            'points': settled.points[i],
-            'rank': settled.ranking.indexOf(i) + 1,
-          },
-      ];
+      game['results'] = gameResultsJson(
+        settleGame(scores: lastScores, pot: pot),
+      );
     }
     return game;
   }
@@ -791,8 +792,7 @@ class RecordEngine {
     for (final t in expose) {
       _removeFromHand(s, t);
     }
-    final taken = [...expose, called]
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    final taken = [...expose, called]..sort(Tile.compare);
     s.melds.add(
       Meld(
         type: e.type == 'pon' ? MeldType.pon : MeldType.minkan,
@@ -822,8 +822,7 @@ class RecordEngine {
     final last = _takeLastDiscard(index);
     if (last.tile == null) throw StateError('不明打牌は鳴けない(先に後埋めして)');
     final s = seats[e.seat];
-    final run = [last.tile!, ...e.tiles!]
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    final run = [last.tile!, ...e.tiles!]..sort(Tile.compare);
     // 順子の検証(同色の連続3枚でなければ不正)
     final norm = run.map(Tile.normalize).toList();
     if (run.length != 3 ||
@@ -878,7 +877,7 @@ class RecordEngine {
       _removeFromHand(s, t);
       tiles.add(t);
     }
-    tiles.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    tiles.sort(Tile.compare);
     s.melds.add(
       Meld(
         type: MeldType.ankan,
@@ -951,14 +950,12 @@ class RecordEngine {
         paoSeat: paoSeat,
         paoCount: paoCount,
       );
-      final hasPao =
-          score.isYakuman && paoSeat >= 0 && paoCount > 0 && paoSeat != e.seat;
       _finishWin([
         RecWinInfo(
           e.seat,
           -1,
           score,
-          hasPao ? '役満(責任払い)' : payout.label,
+          payout.hasPao ? '役満(責任払い)' : payout.label,
           payout.declared,
         ),
       ], payout.changes);
@@ -1015,18 +1012,12 @@ class RecordEngine {
         paoSeat: paoSeat,
         paoCount: paoCount,
       );
-      final hasPao =
-          score.isYakuman &&
-          paoSeat >= 0 &&
-          paoCount > 0 &&
-          paoSeat != e.seat &&
-          paoSeat != e.target;
       _finishWin([
         RecWinInfo(
           e.seat,
           e.target,
           score,
-          hasPao ? '役満(責任払い)' : payout.label,
+          payout.hasPao ? '役満(責任払い)' : payout.label,
           payout.declared,
         ),
       ], payout.changes);
@@ -1044,15 +1035,17 @@ class RecordEngine {
 
   void _finishWin(List<RecWinInfo> wins, List<int> changes) {
     final endScores = [
-      for (var i = 0; i < 4; i++)
-        scores[i] - (seats[i].riichi ? 1000 : 0) + changes[i],
+      for (var i = 0; i < 4; i++) displayScore(i) + changes[i],
     ];
     result = RecKyokuResult(
       type: 'win',
       wins: wins,
       scoreChanges: changes,
       endScores: endScores,
-      dealerContinues: wins.any((w) => w.seat == dealer),
+      dealerContinues: dealerContinuesAfter(
+        dealer: dealer,
+        winners: [for (final w in wins) w.seat],
+      ),
     );
     phase = 'ended';
   }
@@ -1064,15 +1057,17 @@ class RecordEngine {
     final tenpai = e.tenpaiSeats ?? const <int>[];
     final changes = ryukyokuChanges(tenpai); // ノーテン罰符(対戦側と共有)
     final endScores = [
-      for (var i = 0; i < 4; i++)
-        scores[i] - (seats[i].riichi ? 1000 : 0) + changes[i],
+      for (var i = 0; i < 4; i++) displayScore(i) + changes[i],
     ];
     result = RecKyokuResult(
       type: 'ryukyoku',
       tenpaiSeats: List.of(tenpai)..sort(),
       scoreChanges: changes,
       endScores: endScores,
-      dealerContinues: tenpai.contains(dealer),
+      dealerContinues: dealerContinuesAfter(
+        dealer: dealer,
+        tenpaiSeats: tenpai,
+      ),
     );
     phase = 'ended';
   }
@@ -1175,7 +1170,7 @@ class RecordEngine {
       s.unknown++;
     } else if (drawnTile != null) {
       s.known.add(drawnTile!);
-      s.known.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+      s.known.sort(Tile.compare);
     }
   }
 
@@ -1189,7 +1184,7 @@ class RecordEngine {
       s.known.add(t);
       s.resolved.add(t);
     }
-    s.known.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    s.known.sort(Tile.compare);
   }
 
   bool _isFive(int kind) => !Tile.isHonor(kind) && Tile.number(kind) == 5;
@@ -1294,8 +1289,7 @@ class RecordEngine {
     final drawFill = <int, List<int>>{}; // 席ごとの不明ツモへ割り当てる牌
     for (var i = 0; i < 4; i++) {
       final resolved = seats[i].resolved;
-      haipai[i] = resolved.take(13).toList()
-        ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+      haipai[i] = resolved.take(13).toList()..sort(Tile.compare);
       drawFill[i] = resolved.skip(13).toList();
     }
 
@@ -1307,11 +1301,7 @@ class RecordEngine {
 
     // 局頭: 表ドラ → 配牌(親から反時計回り)
     if (doraIndicators.isNotEmpty) {
-      emit({
-        'type': 'dora_indicator',
-        'dora_type': 'omote',
-        'dora_indicator': Tile.dbNotation(doraIndicators[0]),
-      });
+      emit(doraIndicatorEvent(doraIndicators[0]));
     }
     for (var i = 0; i < 4; i++) {
       final seat = (dealer + i) % 4;
@@ -1331,11 +1321,7 @@ class RecordEngine {
         case 'dora':
           doraSeen++;
           if (doraSeen == 1) break; // 最初の表ドラは局頭で出力済み
-          emit({
-            'type': 'dora_indicator',
-            'dora_type': 'omote',
-            'dora_indicator': Tile.dbNotation(doraIndicators[doraSeen - 1]),
-          });
+          emit(doraIndicatorEvent(doraIndicators[doraSeen - 1]));
         case 'draw':
           var t = e.tile;
           if (t == null && drawFill[e.seat]!.isNotEmpty) {
@@ -1376,7 +1362,7 @@ class RecordEngine {
                   ? m.tiles.sublist(0, 3) // 後に加槓されたポン
                   : m.tiles,
               calledTile: m.calledTile,
-              relative: (m.fromSeat - e.seat + 4) % 4,
+              relative: relativeSeatOf(m.fromSeat, e.seat),
             ),
           });
         case 'chi':
@@ -1418,53 +1404,29 @@ class RecordEngine {
               }
             }
             for (final u in uras) {
-              emit({
-                'type': 'dora_indicator',
-                'dora_type': 'ura',
-                'dora_indicator': Tile.dbNotation(u),
-              });
+              emit(doraIndicatorEvent(u, ura: true));
             }
           }
           final win = r.wins.firstWhere((w) => w.seat == e.seat);
-          final score = win.score;
           final isTsumo = e.type == 'tsumoWin';
-          final winTile = isTsumo ? _drawnTileBefore(idx) : _exportRonTile(idx);
-          emit({
-            'type': isTsumo ? 'tsumo' : 'ron',
-            'actor_player_id': e.seat,
-            'target_player_id': isTsumo ? null : e.target,
-            'points': r.scoreChanges[e.seat], // 供託本場込みの総取得点
-            'winning_tile': isTsumo
-                ? 't${Tile.dbNotation(winTile)}'
-                : Tile.dbNotation(winTile),
-            'fu': score?.fu ?? 0,
-            'han': score == null
-                ? 0
-                : (score.isYakuman ? 13 * score.yakuman : score.han),
-            'is_yakuman': score?.isYakuman ?? false,
-            'description': score == null
-                ? '手動入力 ${win.declared}'
-                : agariDescription(
-                    isYakuman: score.isYakuman,
-                    fu: score.fu,
-                    han: score.han,
-                    label: win.label,
-                    declared: win.declared,
-                  ),
-            'yaku': score == null ? const [] : yakuToJson(score.yaku),
-          });
+          emit(
+            agariEvent(
+              seat: e.seat,
+              fromSeat: isTsumo ? null : e.target,
+              winTile: isTsumo ? _drawnTileBefore(idx) : _exportRonTile(idx),
+              points: r.scoreChanges[e.seat], // 供託本場込みの総取得点
+              score: win.score,
+              label: win.label,
+              declared: win.declared,
+            ),
+          );
         case 'ryukyoku':
-          emit({
-            'type': 'ryukyoku',
-            'players': [
-              for (var i = 0; i < 4; i++)
-                {
-                  'player_id': i,
-                  'is_tenpai': r.tenpaiSeats.contains(i),
-                  'points': r.scoreChanges[i],
-                },
-            ],
-          });
+          emit(
+            ryukyokuEvent(
+              tenpaiSeats: r.tenpaiSeats,
+              scoreChanges: r.scoreChanges,
+            ),
+          );
         case 'hand':
           break;
       }

@@ -61,11 +61,21 @@ void main() {
       await pumpAt(tester, size, YomiQuizScreen(debugProblems: [p]));
       expect(tester.takeException(), isNull);
       expect(find.text('答え合わせ'), findsOneWidget);
+      // 待ち牌を選ぶダイアログは、9 列が幅に収まるまで縮む
+      await tester.tap(find.text('西 A'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('手動牌譜記録の開始設定 $size', (tester) async {
       await pumpAt(tester, size, const RecordSetupScreen());
       expect(tester.takeException(), isNull);
+      // 名前欄は、席の名前(起家から東家)が読める幅にする
+      for (var i = 0; i < 4; i++) {
+        final field = tester.getSize(find.byType(TextField).at(i));
+        expect(field.width, greaterThan(100));
+      }
     });
 
     testWidgets('牌譜メニュー $size', (tester) async {

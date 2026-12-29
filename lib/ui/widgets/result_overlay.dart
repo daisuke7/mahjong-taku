@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../engine/meld.dart';
 import '../../engine/display_text.dart';
 import '../../engine/yaku.dart';
 import '../../engine/models.dart';
@@ -124,13 +123,7 @@ class HandResultOverlay extends StatelessWidget {
                   child: Text(
                     formatSignedPoints(result.scoreChanges[i], zero: '±0'),
                     textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: result.scoreChanges[i] > 0
-                          ? const Color(0xFF81C784)
-                          : result.scoreChanges[i] < 0
-                          ? const Color(0xFFE57373)
-                          : Colors.white38,
-                    ),
+                    style: TextStyle(color: signColor(result.scoreChanges[i])),
                   ),
                 ),
                 SizedBox(
@@ -172,34 +165,14 @@ class HandResultOverlay extends StatelessWidget {
           TileRow(tiles: concealed, tileWidth: 20, doraKinds: doraKinds),
           for (final m in melds) ...[
             const SizedBox(width: 6),
-            _meldTiles(m, doraKinds),
+            TileRow(
+              tiles: meldFaceTiles(m),
+              tileWidth: 19,
+              doraKinds: doraKinds,
+            ),
           ],
         ],
       ),
-    );
-  }
-
-  /// 副露の牌並び。暗槓だけは両端を伏せて暗槓の見た目にする。
-  /// (ポン・チー・明槓・加槓は結果表示ではまとめて表向きで簡略表示)
-  Widget _meldTiles(Meld m, Set<int> doraKinds) {
-    const w = 19.0;
-    if (m.type != MeldType.ankan) {
-      return TileRow(tiles: m.tiles, tileWidth: w, doraKinds: doraKinds);
-    }
-    // 暗槓: 両端を伏せ、中2枚を表向き(対局画面の副露表示と同じ見た目)。
-    // 赤牌があれば表向き側に見せる。
-    final face = ankanFaceUp(m.tiles);
-    Widget tile(int? t) => Padding(
-      padding: const EdgeInsets.only(right: w * 0.06),
-      child: TileWidget(
-        tile: t,
-        width: w,
-        dora: t != null && doraKinds.contains(Tile.normalize(t)),
-      ),
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [tile(null), tile(face[0]), tile(face[1]), tile(null)],
     );
   }
 
@@ -239,7 +212,11 @@ class HandResultOverlay extends StatelessWidget {
               TileRow(tiles: concealed, tileWidth: 26, doraKinds: doraKinds),
               for (final m in w.melds) ...[
                 const SizedBox(width: 8),
-                TileRow(tiles: m.tiles, tileWidth: 24, doraKinds: doraKinds),
+                TileRow(
+                  tiles: meldFaceTiles(m),
+                  tileWidth: 24,
+                  doraKinds: doraKinds,
+                ),
               ],
               const SizedBox(width: 16),
               Column(
@@ -337,11 +314,7 @@ class HandResultOverlay extends StatelessWidget {
                   child: Text(
                     formatSignedPoints(result.scoreChanges[i], zero: ''),
                     textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: result.scoreChanges[i] >= 0
-                          ? const Color(0xFF81C784)
-                          : const Color(0xFFE57373),
-                    ),
+                    style: TextStyle(color: signColor(result.scoreChanges[i])),
                   ),
                 ),
                 SizedBox(
@@ -369,8 +342,12 @@ String formatPt(double p) {
   return p >= 0 ? '+$abs' : '▲$abs';
 }
 
-Color ptColor(double p) =>
-    p >= 0 ? const Color(0xFF81C784) : const Color(0xFFE57373);
+/// 点数・ポイントの増減の色(プラス=緑、マイナス=赤、0=灰)。
+Color signColor(num v) => v > 0
+    ? const Color(0xFF81C784)
+    : v < 0
+    ? const Color(0xFFE57373)
+    : Colors.white38;
 
 /// 1試合分のゲームスタッツ表(行=メンツ、列=pt/アガリ/リーチ/放銃)
 class StatsTable extends StatelessWidget {
@@ -397,24 +374,8 @@ class StatsTable extends StatelessWidget {
       });
 
     const headStyle = TextStyle(color: Colors.white54, fontSize: 12);
-    const cellStyle = TextStyle(color: Colors.white, fontSize: 15);
 
-    Widget cell(
-      String text,
-      double width, {
-      TextStyle style = cellStyle,
-      TextAlign align = TextAlign.right,
-    }) {
-      return SizedBox(
-        width: width,
-        child: Text(
-          text,
-          textAlign: align,
-          overflow: TextOverflow.ellipsis,
-          style: style,
-        ),
-      );
-    }
+    const cell = _tableCell;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -453,7 +414,7 @@ class StatsTable extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: ptColor(stats.points[order[rank]]),
+                    color: signColor(stats.points[order[rank]]),
                   ),
                 ),
                 cell('${stats.wins[order[rank]]}', 56),
@@ -603,22 +564,7 @@ class ScoreboardOverlay extends StatelessWidget {
 
     const headStyle = TextStyle(color: Colors.white54, fontSize: 12);
 
-    Widget cell(
-      String text,
-      double width, {
-      TextStyle? style,
-      TextAlign align = TextAlign.right,
-    }) {
-      return SizedBox(
-        width: width,
-        child: Text(
-          text,
-          textAlign: align,
-          overflow: TextOverflow.ellipsis,
-          style: style ?? const TextStyle(color: Colors.white, fontSize: 14),
-        ),
-      );
-    }
+    const cell = _tableCell;
 
     return _OverlayShell(
       child: Column(
@@ -696,7 +642,7 @@ class ScoreboardOverlay extends StatelessWidget {
                                         : FontStyle.normal,
                                     color: r.$4
                                         ? const Color(0xFFFFE082)
-                                        : ptColor(r.$2[s]),
+                                        : signColor(r.$2[s]),
                                   ),
                                 ),
                             ],
@@ -737,7 +683,7 @@ class ScoreboardOverlay extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    color: ptColor(totals[s]),
+                    color: signColor(totals[s]),
                   ),
                 ),
             ],
@@ -857,3 +803,19 @@ class ShadeInsets extends StatelessWidget {
     );
   }
 }
+
+/// 成績の表の 1 マス。
+Widget _tableCell(
+  String text,
+  double width, {
+  TextStyle style = const TextStyle(color: Colors.white, fontSize: 15),
+  TextAlign align = TextAlign.right,
+}) => SizedBox(
+  width: width,
+  child: Text(
+    text,
+    textAlign: align,
+    overflow: TextOverflow.ellipsis,
+    style: style,
+  ),
+);

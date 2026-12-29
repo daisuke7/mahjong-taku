@@ -8,9 +8,7 @@ import 'package:mahjong_taku/paifu/replay_session.dart';
 import 'package:mahjong_taku/record/rec_paifu_store.dart';
 import 'package:mahjong_taku/record/record_engine.dart';
 
-import 'hand_test.dart' show tiles;
-
-int t(String s) => tiles(s)[0];
+import 'helpers.dart' show t, tiles, waitUntil;
 
 /// 手動牌譜記録のラウンドトリップ:
 /// RecordEngine で記録 → RecPaifuStore(JSON) → MyPaifuSource →
@@ -89,7 +87,7 @@ void main() {
     final views = <GameView>[];
     final sub = session.views.listen(views.add);
     unawaited(session.run());
-    await _waitUntil(() => session.latestView?.phase == 'gameEnd');
+    await waitUntil(() => session.latestView?.phase == 'gameEnd');
     expect(views.where((v) => v.phase == 'handEnd').length, 2);
     // 席1: 東1局 リーチ-1000+満貫8000+リーチ棒1000、東2局 テンパイ料+3000
     final end = session.latestView!;
@@ -97,12 +95,4 @@ void main() {
     await sub.cancel();
     await session.dispose();
   });
-}
-
-Future<void> _waitUntil(bool Function() cond) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
-  while (!cond()) {
-    if (DateTime.now().isAfter(deadline)) fail('条件が満たされない');
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
 }

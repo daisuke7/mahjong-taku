@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/ai.dart';
 import 'package:mahjong_taku/engine/game_engine.dart';
@@ -7,6 +5,8 @@ import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/net/client.dart';
 import 'package:mahjong_taku/net/host.dart';
 import 'package:mahjong_taku/net/transport.dart';
+
+import 'helpers.dart' show SilentAgent;
 
 /// ギャラリー(観戦)機能。
 /// - エンジン: 観戦者は席に着かず、指定プレイヤーの視点のビューを受け取る
@@ -28,7 +28,7 @@ void main() {
     for (var i = 0; i < 4; i++) {
       engine.setAgent(i, CpuAgent(seed: 40 + i, thinkMillis: 1));
     }
-    final spectator = _RecordingSpectator();
+    final spectator = SilentAgent();
     engine.addSpectator(spectator, 'B');
     await engine.run().timeout(const Duration(minutes: 4));
 
@@ -232,29 +232,5 @@ Future<GameView> awaitDeal(GameView? Function() latest) async {
     if (v != null && v.hand.isNotEmpty) return v;
     if (DateTime.now().isAfter(deadline)) fail('配牌ビューが届かない');
     await Future<void>.delayed(const Duration(milliseconds: 20));
-  }
-}
-
-/// 観戦専用の記録エージェント(手番・反応が来たらテストを落とすため数える)
-class _RecordingSpectator implements PlayerAgent {
-  final List<GameView> views = [];
-  int prompts = 0;
-
-  @override
-  void onView(GameView view) => views.add(view);
-
-  @override
-  void onEmote(int seat, int emoji) {}
-
-  @override
-  Future<TurnAction> onTurn(TurnPrompt prompt) {
-    prompts++;
-    return Completer<TurnAction>().future;
-  }
-
-  @override
-  Future<ReactAction> onReact(ReactPrompt prompt) {
-    prompts++;
-    return Completer<ReactAction>().future;
   }
 }

@@ -6,6 +6,7 @@ import 'dart:collection';
 import 'dart:math';
 
 import 'call_options.dart';
+import 'kyoku_progress.dart';
 import 'hand.dart';
 import 'kuikae.dart';
 import 'meld.dart';
@@ -49,12 +50,12 @@ class _SeatState {
 
   _SeatState(this.name, this.isCpu, this.connected, this.score);
 
-  bool get isMenzen => melds.every((m) => m.keepsConcealed);
+  bool get isMenzen => isMenzenWith(melds);
 
-  void sortHand() => hand.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+  void sortHand() => hand.sort(Tile.compare);
 
   /// 副露牌(暗槓の4枚も含む)の牌種カウント
-  List<int> get meldCounts => toCounts([for (final m in melds) ...m.tiles]);
+  List<int> get meldCounts => toCounts(meldTilesOf(melds));
 
   /// 実際にアガれる待ち(Mリーグの聴牌定義)。
   /// 自己の手牌・副露牌でアガリ牌を4枚使い切っている待ちは認められない。
@@ -77,6 +78,9 @@ class _Pending<P, A> {
 }
 
 class GameEngine {
+  /// 全員 CPU の対局が終わらなくなるのを防ぐ、1 試合の局数の上限。
+  static const cpuOnlyHandLimit = 50;
+
   final GameConfig config;
   final Random _rng;
 
@@ -493,55 +497,14 @@ class GameEngine {
   /// カン成立後の新ドラ即めくり(表示と同じタイミングで記録する)
   void _paifuKanDora() {
     if (_kanCount < _doraIndicators.length) {
-      _paifu({
-        'type': 'dora_indicator',
-        'dora_type': 'omote',
-        'dora_indicator': Tile.dbNotation(_doraIndicators[_kanCount]),
-      });
+      _paifu(doraIndicatorEvent(_doraIndicators[_kanCount]));
     }
   }
 
   void _paifuUraDora(List<int> uraIndicators) {
     for (final t in uraIndicators) {
-      _paifu({
-        'type': 'dora_indicator',
-        'dora_type': 'ura',
-        'dora_indicator': Tile.dbNotation(t),
-      });
+      _paifu(doraIndicatorEvent(t, ura: true));
     }
-  }
-
-  Map<String, dynamic> _paifuAgari({
-    required String type, // 'tsumo' | 'ron'
-    required int seat,
-    required int? fromSeat,
-    required int winTile,
-    required WinScore score,
-    required String label,
-    required int declared,
-    required int total,
-  }) {
-    final desc = agariDescription(
-      isYakuman: score.isYakuman,
-      fu: score.fu,
-      han: score.han,
-      label: label,
-      declared: declared,
-    );
-    return {
-      'type': type,
-      'actor_player_id': seat,
-      'target_player_id': fromSeat,
-      'points': total, // 本家DB同様、供託・本場込みの総取得点
-      'winning_tile': type == 'tsumo'
-          ? 't${Tile.dbNotation(winTile)}'
-          : Tile.dbNotation(winTile),
-      'fu': score.fu,
-      'han': score.isYakuman ? 13 * score.yakuman : score.han,
-      'is_yakuman': score.isYakuman,
-      'description': desc,
-      'yaku': yakuToJson(score.yaku),
-    };
   }
 
   /// 局の牌譜をレコーダへ渡す(局結果確定・点数適用済みの時点で呼ぶ)
@@ -750,25 +713,25 @@ class GameEngine {
 
   bool _isGameOver(HandResult r) {
     // Mリーグルール: トビなし(マイナスでも続行)・アガリやめなし
-    if (_handsPlayed >= 50) return true; // 安全弁
-    final isLastHand = _roundWind >= config.rounds - 1 && _kyoku == 4;
-    return isLastHand && !r.dealerContinues;
+    // 全員 CPU の自動対局だけの安全弁。人が参加する対局は、切断中でも打ち切らない
+    // (親の連荘は強制。2026-12-29 ユーザー決定)
+    if (_handsPlayed >= cpuOnlyHandLimit && _seats.every((s) => s.isCpu)) {
+      return true;
+    }
+    return isFinalKyoku(_roundWind, _kyoku, rounds: config.rounds) &&
+        !r.dealerContinues;
   }
 
   void _nextHand(HandResult r) {
-    if (r.type == 'win') {
-      _honba = r.dealerContinues ? _honba + 1 : 0;
-    } else {
-      _honba++;
-    }
-    if (!r.dealerContinues) {
-      _dealer = (_dealer + 1) % 4;
-      _kyoku++;
-      if (_kyoku > 4) {
-        _kyoku = 1;
-        _roundWind++;
-      }
-    }
+    final next = nextKyokuOf(
+      (roundWind: _roundWind, kyokuNum: _kyoku, honba: _honba),
+      isWin: r.type == 'win',
+      dealerContinues: r.dealerContinues,
+    );
+    _roundWind = next.roundWind;
+    _kyoku = next.kyokuNum;
+    _honba = next.honba;
+    if (!r.dealerContinues) _dealer = (_dealer + 1) % 4;
   }
 
   void _finishGame() {
@@ -785,15 +748,7 @@ class GameEngine {
     final ranking = settled.ranking;
     final points = settled.points;
     _gameResult = GameResult(ranking: ranking, scores: scores, points: points);
-    paifuRecorder?.onGameEnd([
-      for (var i = 0; i < 4; i++)
-        {
-          'player_id': i,
-          'score': _seats[i].score,
-          'points': points[i],
-          'rank': ranking.indexOf(i) + 1,
-        },
-    ]);
+    paifuRecorder?.onGameEnd(gameResultsJson(settled));
     // スタッツは席順ではなくメンバー順で記録する(席は毎試合変わるため)
     _historyStats.add(
       GameStats(
@@ -864,11 +819,7 @@ class GameEngine {
     _paifuOrder = 0;
     _paifuReachIdx = -1;
     if (_recordingPaifu) {
-      _paifu({
-        'type': 'dora_indicator',
-        'dora_type': 'omote',
-        'dora_indicator': Tile.dbNotation(_doraIndicators[0]),
-      });
+      _paifu(doraIndicatorEvent(_doraIndicators[0]));
       for (var i = 0; i < 4; i++) {
         final seat = (_dealer + i) % 4;
         _paifu({
@@ -1111,7 +1062,7 @@ class GameEngine {
             Tile.takeFrom(callerState.hand, tileKind)!,
             Tile.takeFrom(callerState.hand, tileKind)!,
             tile,
-          ]..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+          ]..sort(Tile.compare);
           callerState.melds.add(
             Meld(
               type: MeldType.minkan,
@@ -1134,7 +1085,7 @@ class GameEngine {
               'block': callBlock(
                 tiles: taken,
                 calledTile: tile,
-                relative: (_current - caller + 4) % 4,
+                relative: relativeSeatOf(_current, caller),
               ),
             });
             _paifuKanDora();
@@ -1163,7 +1114,7 @@ class GameEngine {
             Tile.takeFrom(callerState.hand, expose[0])!,
             Tile.takeFrom(callerState.hand, expose[1])!,
             tile,
-          ]..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+          ]..sort(Tile.compare);
           callerState.melds.add(
             Meld(
               type: MeldType.pon,
@@ -1182,7 +1133,7 @@ class GameEngine {
               'block': callBlock(
                 tiles: taken,
                 calledTile: tile,
-                relative: (_current - caller + 4) % 4,
+                relative: relativeSeatOf(_current, caller),
               ),
             });
           }
@@ -1194,8 +1145,7 @@ class GameEngine {
           // チー: 指定の実牌(赤/通常)を使う
           final a = Tile.takeFrom(callerState.hand, act.tiles[0])!;
           final b = Tile.takeFrom(callerState.hand, act.tiles[1])!;
-          final run = [tile, a, b]
-            ..sort((x, y) => Tile.sortKey(x) - Tile.sortKey(y));
+          final run = [tile, a, b]..sort(Tile.compare);
           callerState.melds.add(
             Meld(
               type: MeldType.chi,
@@ -1362,14 +1312,9 @@ class GameEngine {
         if (!inHand) break;
         if (s.riichi && tile != drawn) break; // リーチ中はツモ切りのみ
         final kind = Tile.normalize(tile);
-        if (prompt.forbiddenDiscards.contains(kind) &&
-            s.hand
-                .where(
-                  (t) => !prompt.forbiddenDiscards.contains(Tile.normalize(t)),
-                )
-                .isNotEmpty) {
-          break;
-        }
+        // 喰い替えは例外なく不可。切れる牌が残らない鳴きは候補に出していない
+        // (chiTileOptions)ので、行き詰まることは無い
+        if (prompt.forbiddenDiscards.contains(kind)) break;
         if (action.riichi && !prompt.riichiTiles.contains(tile)) {
           return TurnAction.discard(tile, tsumogiri: action.tsumogiri);
         }
@@ -1400,7 +1345,7 @@ class GameEngine {
       }
       s.hand = rest;
       // 赤入りの暗槓は赤が表向きに見えるよう2枚目に置く
-      taken.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+      taken.sort(Tile.compare);
       final redIdx = taken.indexWhere(Tile.isRed);
       if (redIdx >= 0) {
         taken.insert(1, taken.removeAt(redIdx));
@@ -1629,15 +1574,14 @@ class GameEngine {
         _paifuUraDora(_uraIndicators.take(1 + _kanCount).toList());
       }
       _paifu(
-        _paifuAgari(
-          type: 'tsumo',
+        agariEvent(
           seat: seat,
           fromSeat: null,
           winTile: winTile,
           score: score,
           label: _basePaymentLabel(score),
           declared: declared,
-          total: changes[seat],
+          points: changes[seat],
         ),
       );
     }
@@ -1661,7 +1605,7 @@ class GameEngine {
           ? _uraIndicators.take(1 + _kanCount).toList()
           : const [],
       revealedHands: {seat: win.hand},
-      dealerContinues: seat == _dealer,
+      dealerContinues: dealerContinuesAfter(dealer: _dealer, winners: [seat]),
     );
   }
 
@@ -1724,15 +1668,14 @@ class GameEngine {
       }
       for (final w in wins) {
         _paifu(
-          _paifuAgari(
-            type: 'ron',
+          agariEvent(
             seat: w.seat,
             fromSeat: fromSeat,
             winTile: tile,
             score: w.score,
             label: w.label,
             declared: w.points,
-            total: changes[w.seat],
+            points: changes[w.seat],
           ),
         );
       }
@@ -1746,7 +1689,7 @@ class GameEngine {
           ? _uraIndicators.take(1 + _kanCount).toList()
           : const [],
       revealedHands: revealed,
-      dealerContinues: winners.contains(_dealer),
+      dealerContinues: dealerContinuesAfter(dealer: _dealer, winners: winners),
     );
   }
 
@@ -1767,17 +1710,7 @@ class GameEngine {
     _applyChanges(changes);
     _emitEvent('draw', -1);
     if (_recordingPaifu) {
-      _paifu({
-        'type': 'ryukyoku',
-        'players': [
-          for (var i = 0; i < 4; i++)
-            {
-              'player_id': i,
-              'is_tenpai': tenpai.contains(i),
-              'points': changes[i],
-            },
-        ],
-      });
+      _paifu(ryukyokuEvent(tenpaiSeats: tenpai, scoreChanges: changes));
     }
     return HandResult(
       type: 'draw',
@@ -1785,7 +1718,10 @@ class GameEngine {
       scoreChanges: changes,
       scores: scores,
       revealedHands: revealed,
-      dealerContinues: tenpai.contains(_dealer),
+      dealerContinues: dealerContinuesAfter(
+        dealer: _dealer,
+        tenpaiSeats: tenpai,
+      ),
     );
   }
 
@@ -1795,8 +1731,7 @@ class GameEngine {
     }
   }
 
-  List<int> _sortedHand(List<int> tiles) =>
-      tiles..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+  List<int> _sortedHand(List<int> tiles) => tiles..sort(Tile.compare);
 
   String _basePaymentLabel(WinScore score) => calcPayment(
     score: score,

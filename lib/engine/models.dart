@@ -1,6 +1,7 @@
 /// 対局の状態ビュー・プロンプト・アクション(ホスト⇔クライアント間でJSON化して共有)
 library;
 
+import 'kyoku_progress.dart';
 import 'meld.dart';
 import 'score.dart';
 import 'yaku.dart';
@@ -13,12 +14,15 @@ class GameConfig {
   final int rounds;
   final int startScore;
 
-  const GameConfig({this.rounds = 2, this.startScore = mleagueStartScore});
+  const GameConfig({
+    this.rounds = mleagueRounds,
+    this.startScore = mleagueStartScore,
+  });
 
   Map<String, dynamic> toJson() => {'rounds': rounds, 'startScore': startScore};
 
   factory GameConfig.fromJson(Map<String, dynamic> json) => GameConfig(
-    rounds: json['rounds'] as int? ?? 2,
+    rounds: json['rounds'] as int? ?? mleagueRounds,
     startScore: json['startScore'] as int? ?? mleagueStartScore,
   );
 }
@@ -625,4 +629,7 @@ class ReactAction {
 
 /// 席 [seat] の自風(0=東 1=南 2=西 3=北)。親が [dealer] の局で、親が東。
 /// 対局ビュー・役判定・手動記録が共有する。
-int seatWindOf(int seat, int dealer) => (seat - dealer + 4) % 4;
+int seatWindOf(int seat, int dealer) => relativeSeatOf(seat, dealer);
+
+/// 席 [seat] が [from] から見てどこか(0=本人 1=下家 2=対面 3=上家)。
+int relativeSeatOf(int seat, int from) => (seat - from + 4) % 4;

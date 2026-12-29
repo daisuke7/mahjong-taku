@@ -16,11 +16,13 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bluetooth_low_energy/bluetooth_low_energy.dart';
 import 'package:flutter/foundation.dart';
 
+import 'protocol.dart';
 import 'transport.dart';
 
 /// サービス/特性の UUID。**一度決めたら変えない**(バージョン間互換そのもの)。
@@ -38,12 +40,54 @@ final UUID bleRxUuid = UUID.fromString('61e75bf3-8e09-4105-b5fd-af8ef65078b2');
 /// 参加者側が要求する MTU(Android のみ有効。iOS は OS が決める)
 const int bleRequestedMtu = 512;
 
+/// BLE で必ず運べる長さ(既定の ATT_MTU 23 からヘッダ 3 を引いた値)
+const int bleMinLength = 20;
+
 /// 交渉した「1件で運べる長さ」から整形層への宣言を作る(純粋関数)。
 /// 不明・異常値のときは BLE 最小の 20 バイトに落として必ず届く側に倒す。
 LinkProfile bleProfileFor(int maxLength) {
-  final n = maxLength < 20 || maxLength > 4096 ? 20 : maxLength;
+  final n = maxLength < bleMinLength || maxLength > 4096
+      ? bleMinLength
+      : maxLength;
   return LinkProfile(maxChunkBytes: n, compress: true);
 }
+
+/// 部屋の識別値を載せるメーカー固有データの ID(0xFFFF は社内試験用の予約値)。
+/// サービス UUID と同じく、変えると版の違う端末どうしで照合できなくなる。
+const int bleRoomTagId = 0xFFFF;
+
+/// 部屋名から作る 4 バイトの識別値(UTF-8 の FNV-1a 32bit、ビッグエンディアン)。
+/// 広告の 31 バイトは flags 3 + 128bit UUID 18 で残り 10 しかなく、部屋名は
+/// 入らない。メーカー固有データの見出し 4 バイトを足して 8 バイトで収まる。
+Uint8List bleRoomTag(String roomName) {
+  var h = 0x811C9DC5;
+  for (final b in utf8.encode(roomName)) {
+    h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF;
+  }
+  return Uint8List(4)..buffer.asByteData().setUint32(0, h);
+}
+
+/// 卓役の広告。
+///
+/// Android では部屋名を載せず、識別値だけを載せる。プラグイン
+/// (bluetooth_low_energy_android 6.2.1)は name があると端末の Bluetooth 名
+/// そのものを部屋名に書き換え(BluetoothAdapter.setName)、名前変更の通知を
+/// 待ってから広告を始める。利用者の端末名を勝手に変える上、既に同じ名前だと
+/// 通知が来ず永久に待つ(2026-11-09 Pixel 6 で部屋作成のインジケータが
+/// 止まらなかった原因)。参加者側は「BLEの卓」と表示し、入室後に本当の
+/// 部屋名を受け取る。iOS は逆に、名前とサービス UUID しか載せられない。
+Advertisement bleAdvertisementFor(String roomName, {required bool android}) =>
+    Advertisement(
+      name: android ? null : roomName,
+      serviceUUIDs: [bleServiceUuid],
+      manufacturerSpecificData: [
+        if (android)
+          ManufacturerSpecificData(
+            id: bleRoomTagId,
+            data: bleRoomTag(roomName),
+          ),
+      ],
+    );
 
 bool get bleSupported =>
     bleSupportedOverride ?? (Platform.isIOS || Platform.isAndroid);
@@ -109,6 +153,7 @@ class BleHost {
   late final GATTCharacteristic _tx;
   late final GATTCharacteristic _rx;
   bool _running = false;
+  bool _stopped = false;
 
   BleHost({required this.onChannel, PeripheralManager Function()? manager})
     : _managerFactory = manager ?? PeripheralManager.new;
@@ -118,10 +163,11 @@ class BleHost {
 
   /// 待ち受けを開始する。失敗理由を文字列で返す(null なら成功)
   Future<String?> start({required String roomName}) async {
-    if (!bleSupported) return 'この端末では利用できません';
+    if (!bleSupported) return linkUnsupported;
     final manager = _manager ??= _managerFactory();
     final ready = await _waitPoweredOn(manager);
     if (ready != null) return ready;
+    if (_stopped) return null; // 許可を待つ間に部屋が閉じられた
 
     _tx = GATTCharacteristic.mutable(
       uuid: bleTxUuid,
@@ -182,18 +228,9 @@ class BleHost {
     try {
       await manager.removeAllServices();
       await manager.addService(service);
-      // Android では部屋名を広告に載せない。プラグイン(bluetooth_low_energy_android
-      // 6.2.1)は name があると端末の Bluetooth 名そのものを部屋名に書き換え
-      // (BluetoothAdapter.setName)、名前変更の通知を待ってから広告を始める。
-      // 利用者の端末名を勝手に変える上、既に同じ名前だと通知が来ず永久に待つ
-      // (2026-11-09 Pixel 6 で部屋作成のインジケータが止まらなかった原因)。
-      // 参加者側は name 無しなら「BLEの卓」と表示し、入室後に本当の部屋名を受け取る。
       await manager
           .startAdvertising(
-            Advertisement(
-              name: Platform.isAndroid ? null : roomName,
-              serviceUUIDs: [bleServiceUuid],
-            ),
+            bleAdvertisementFor(roomName, android: Platform.isAndroid),
           )
           .timeout(bleAdvertiseTimeout);
     } catch (e) {
@@ -210,7 +247,7 @@ class BleHost {
     try {
       maxLen = await manager.getMaximumNotifyLength(central);
     } catch (_) {
-      maxLen = 20;
+      maxLen = bleMinLength;
     }
     final link = BleLink(
       profile: bleProfileFor(maxLen),
@@ -233,6 +270,7 @@ class BleHost {
   }
 
   Future<void> stop() async {
+    _stopped = true;
     for (final s in _subs) {
       await s.cancel();
     }
@@ -259,7 +297,25 @@ class BleRoom {
   final String id;
   final String name;
 
-  const BleRoom({required this.id, required this.name});
+  /// 広告に載っていた部屋の識別値(Android の卓のみ)
+  final Uint8List? tag;
+
+  const BleRoom({required this.id, required this.name, this.tag});
+
+  /// [roomName] の部屋か(中断した対局への自動合流で使う)。
+  /// 識別値があればそれで決める。無ければ名前で比べる。iOS の広告は名前に
+  /// 使える長さが短く、途中で切れて届くことがあるので、部屋名の末尾(の卓)が
+  /// 欠けている名前は、先頭が一致すれば同じ部屋とみなす。
+  bool isRoom(String roomName) {
+    final t = tag;
+    if (t != null) return listEquals(t, bleRoomTag(roomName));
+    if (name == roomName) return true;
+    // 文字の途中で切れた残りは置換文字になる
+    final head = name.replaceFirst(RegExp('\uFFFD+\$'), '');
+    return head.isNotEmpty &&
+        !head.endsWith(roomNameOf('')) &&
+        roomName.startsWith(head);
+  }
 }
 
 /// 参加者側: サービス UUID で卓を探し、接続して通信路を返す。
@@ -267,7 +323,7 @@ class BleBrowser {
   final CentralManager Function() _managerFactory;
   CentralManager? _manager;
   final _rooms = StreamController<List<BleRoom>>.broadcast();
-  final _found = <String, ({Peripheral peripheral, String name})>{};
+  final _found = <String, ({Peripheral peripheral, BleRoom room})>{};
   StreamSubscription<dynamic>? _discoverSub;
 
   BleBrowser({CentralManager Function()? manager})
@@ -277,20 +333,35 @@ class BleBrowser {
 
   /// 探索を開始する。失敗理由を文字列で返す(null なら成功)
   Future<String?> start() async {
-    if (!bleSupported) return 'この端末では利用できません';
+    if (!bleSupported) return linkUnsupported;
     final manager = _manager ??= _managerFactory();
     final ready = await _waitPoweredOn(manager);
     if (ready != null) return ready;
     _discoverSub = manager.discovered.listen((e) {
       if (!e.advertisement.serviceUUIDs.contains(bleServiceUuid)) return;
       final id = e.peripheral.uuid.toString();
-      final name = e.advertisement.name ?? _found[id]?.name ?? 'BLEの卓';
-      _found[id] = (peripheral: e.peripheral, name: name);
+      final before = _found[id]?.room;
+      if (before == null) {
+        debugPrint(
+          '[BLE browser] 発見 $id name=${e.advertisement.name} '
+          'mfg=${[for (final m in e.advertisement.manufacturerSpecificData) '${m.id}:${m.data}']}',
+        );
+      }
+      _found[id] = (
+        peripheral: e.peripheral,
+        room: BleRoom(
+          id: id,
+          name: e.advertisement.name ?? before?.name ?? 'BLEの卓',
+          tag:
+              e.advertisement.manufacturerSpecificData
+                  .where((m) => m.id == bleRoomTagId)
+                  .firstOrNull
+                  ?.data ??
+              before?.tag,
+        ),
+      );
       if (!_rooms.isClosed) {
-        _rooms.add([
-          for (final f in _found.entries)
-            BleRoom(id: f.key, name: f.value.name),
-        ]);
+        _rooms.add([for (final f in _found.values) f.room]);
       }
     });
     try {
@@ -301,8 +372,33 @@ class BleBrowser {
     return null;
   }
 
+  /// 探し直す。入室で探索は止まるので、部屋が閉じた後や入室に失敗した後に使う。
+  /// 閉じた部屋の古い広告は忘れる。
+  Future<void> restart() async {
+    final manager = _manager;
+    debugPrint(
+      '[BLE browser] 探し直し manager=${manager != null} '
+      'closed=${_rooms.isClosed} state=${manager?.state}',
+    );
+    if (manager == null || _rooms.isClosed) return;
+    _found.clear();
+    _rooms.add(const []);
+    try {
+      await manager.stopDiscovery();
+    } catch (e) {
+      debugPrint('[BLE browser] 探索の停止に失敗: $e');
+    }
+    try {
+      await manager.startDiscovery(serviceUUIDs: [bleServiceUuid]);
+      debugPrint('[BLE browser] 探索を再開');
+    } catch (e) {
+      debugPrint('[BLE browser] 探索の再開に失敗: $e');
+    }
+  }
+
   /// 部屋(=卓役の端末)に接続して通信路を返す
   Future<MessageChannel> join(String id) async {
+    debugPrint('[BLE browser] 接続開始 $id');
     final manager = _manager;
     final found = _found[id];
     if (manager == null || found == null) {
@@ -312,11 +408,27 @@ class BleBrowser {
     try {
       await manager.stopDiscovery();
     } catch (_) {}
-    await manager.connect(peripheral).timeout(const Duration(seconds: 15));
-    final services = await manager.discoverGATT(peripheral);
+    try {
+      await manager.connect(peripheral).timeout(const Duration(seconds: 15));
+    } catch (e) {
+      debugPrint('[BLE browser] 接続に失敗: $e');
+      await _drop(manager, peripheral);
+      rethrow;
+    }
+    debugPrint('[BLE browser] 接続した。サービスを調べる');
+    // 相手が部屋を閉じる途中だと応答が返らないことがあるので上限を付ける
+    final List<GATTService> services;
+    try {
+      services = await manager.discoverGATT(peripheral).timeout(bleGattTimeout);
+    } catch (e) {
+      debugPrint('[BLE browser] サービスの取得に失敗: $e');
+      await _drop(manager, peripheral);
+      rethrow;
+    }
     final service = services.where((s) => s.uuid == bleServiceUuid).firstOrNull;
     if (service == null) {
-      await manager.disconnect(peripheral);
+      debugPrint('[BLE browser] 卓のサービスが無い');
+      await _drop(manager, peripheral);
       throw Exception('麻雀卓のサービスが見つかりません');
     }
     final tx = service.characteristics.where((c) => c.uuid == bleTxUuid).first;
@@ -333,7 +445,7 @@ class BleBrowser {
         type: GATTCharacteristicWriteType.withResponse,
       );
     } catch (_) {
-      maxLen = 20;
+      maxLen = bleMinLength;
     }
     final link = BleLink(
       profile: bleProfileFor(maxLen),
@@ -362,8 +474,26 @@ class BleBrowser {
       stateSub.cancel();
     });
     // 購読してから hello を送る(整形層が最初のメッセージを送る前に確立する)
-    await manager.setCharacteristicNotifyState(peripheral, tx, state: true);
+    try {
+      await manager
+          .setCharacteristicNotifyState(peripheral, tx, state: true)
+          .timeout(bleGattTimeout);
+    } catch (e) {
+      debugPrint('[BLE browser] 購読に失敗: $e');
+      link.finish();
+      await _drop(manager, peripheral);
+      rethrow;
+    }
+    debugPrint('[BLE browser] 購読した');
     return FramedChannel(link);
+  }
+
+  /// 失敗した接続を片付ける(後から接続だけ成立して残らないようにする)。
+  /// iOS は未接続の相手の取り消しに応答を返さないことがあるので、長くは待たない。
+  Future<void> _drop(CentralManager manager, Peripheral peripheral) async {
+    try {
+      await manager.disconnect(peripheral).timeout(const Duration(seconds: 2));
+    } catch (_) {}
   }
 
   Future<void> stop() async {
@@ -390,6 +520,10 @@ Duration bleUnknownStateTimeout = const Duration(seconds: 60);
 /// 事例(上記 setName)があるので、部屋作成の画面を道連れにしないために切る。
 @visibleForTesting
 Duration bleAdvertiseTimeout = const Duration(seconds: 10);
+
+/// 接続後のサービス取得・購読の応答を待つ上限。
+@visibleForTesting
+Duration bleGattTimeout = const Duration(seconds: 10);
 
 /// Bluetooth が使える状態になるまで待つ(Android は権限要求も行う)。
 /// 使えない理由があれば文字列で返す。

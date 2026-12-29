@@ -5,7 +5,7 @@ import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// CPUがアドバイザーの知識(待ちの打点期待・鳴き脅威)を使うことの検証。
 void main() {

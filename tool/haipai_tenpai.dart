@@ -18,8 +18,11 @@ void main(List<String> args) {
     final tiles = Tile.parse(r['hand'] as String);
     if (tiles.length != 13) continue;
     total++;
-    final s = calcShanten(toCounts(tiles), meldCount: 0);
-    final mine = s <= 0;
+    final mine = calcLiveWaits(
+      toCounts(tiles),
+      toCounts(const []),
+      meldCount: 0,
+    ).isNotEmpty;
     if (mine) tenpai++;
     final theirs = (r['flag'] as int) == 1;
     if (mine == theirs) {

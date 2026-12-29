@@ -5,6 +5,28 @@ import 'package:mahjong_taku/net/host.dart';
 import 'package:mahjong_taku/net/transport.dart';
 
 void main() {
+  test('startLink: 使えない端末・理由付きの失敗・例外を、同じ形の文言で返す', () async {
+    var called = false;
+    Future<String?> run(Future<String?> Function() start, {bool ok = true}) =>
+        startLink('BLE', supported: ok, start: start);
+
+    expect(
+      await run(() async {
+        called = true;
+        return null;
+      }, ok: false),
+      linkUnsupported,
+    );
+    expect(called, isFalse);
+    expect(await run(() async => null), isNull);
+    expect(await run(() async => '理由'), '理由');
+    // 例外は画面の外へ漏らさず、原因の文を添える
+    expect(
+      await run(() async => throw Exception('原因')),
+      allOf(contains('BLE を開始できませんでした'), contains('原因')),
+    );
+  });
+
   test('InMemoryChannel: 双方向にメッセージが届き、closeで切断通知', () async {
     final (a, b) = InMemoryChannel.pair();
     final fromA = <String>[];

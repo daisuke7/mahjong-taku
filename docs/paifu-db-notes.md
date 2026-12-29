@@ -212,11 +212,13 @@ expect: 8
 ```
 
 - `tenpai_agari_matrix` の枚数 [実]: `ideal_tile_count` = 4 − 自分の手牌にある枚数、
-  `discarded_tile_count` = 全員の河にある枚数、`dora_indicator_tile_count` = ドラ表示牌で見えている枚数、
+  `discarded_tile_count` = 全員の河にある枚数(**鳴かれた牌も含む**。2026-12-29 に直近 400 局の
+  38,643 行で確認: 含む・除くで数が変わる 485 行はすべて「含む」と一致)、`dora_indicator_tile_count` = ドラ表示牌で見えている枚数、
   **`available_tile_count` = 山に残る真の枚数(他家の手の中まで差し引いた神視点)**。
   本人から見える残りは `ideal − discarded − dora_indicator` で、available とは別物
   (2026-10-02 日向藍子の南単騎: 見える残り3、available 1=浅見真紀が2枚所持。ユーザー指摘)。
-  他家の副露に含まれる枚数はどの列にも入っていないので、鳴きイベントの `block` から数える
+  他家の副露に含まれる枚数はどの列にも入っていないので、鳴きイベントの `block` から数える。
+  ただし鳴かれた牌(`tile` 列)は `discarded_tile_count` に入っているので除く
   (アプリは `PaifuDb.hellTankiRiichiPairs` で `parseBlockTiles` を使って数える。副露も場に見えて
   いる牌なので省かない=ユーザー方針)。「地獄単騎リーチの和了」は宣言打牌の行(`is_actor`=1、
   `waiting_type`='単騎')で、副露込みの見える残りが 1。

@@ -32,8 +32,8 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
   条文の所在・要旨集 `reference/rule-quotes.md` を起点に、原典(m-league.jp/about)で
   改定有無を確認してから使う。レビュー結果は docs/mleague-rule-review.md に残す
   (条文引用が多いため .gitignore で公開対象外。手元にだけ置く)。
-  注意: 原文の翻数は場ゾロ込み(+2翻)・「記載なし」と結論する前に条番号指定で
-  引き直す(詳細はスキルの「落とし穴」参照)。
+  注意: 原文の翻数は、点数計算の表記(満貫の条件など)だけが場ゾロ込み(+2翻)で、
+  第9章の役一覧は含まない・「記載なし」と結論する前に条番号指定で引き直す(詳細はスキルの「落とし穴」参照)。
 
 ## 2. 純粋関数の共有(バグ混入防止)
 
@@ -44,26 +44,49 @@ Flutter製4人打ちリーチ麻雀(Mリーグルール・横画面と縦画面�
 
 | 計算 | 置き場所 |
 |---|---|
-| 役・符(状況フラグは `buildWinContext` に一元化)・**役の表示順**(`orderYakuForDisplay`: 立直/ツモ/タンヤオ/ピンフ固定→翻数順→ドラ末尾 赤/表/裏)・ドラ枚数 `countDora`・役牌の翻数 `yakuhaiHan` | `engine/yaku.dart` |
+| 役・符(状況フラグは `buildWinContext` に一元化)・**役の表示順**(`orderYakuForDisplay`: 立直/ツモ/タンヤオ/ピンフ固定→翻数順→ドラ末尾 赤/表/裏)・ドラ枚数 `countDora`(赤込みは `doraAndRedCount`)・役牌の翻数 `yakuhaiHan` | `engine/yaku.dart` |
 | 点数移動(ツモ分配/ロン/供託/本場/包)・ノーテン罰符・カン条件 | `engine/payout.dart` |
 | 点数表(基本点 `basePointsOf`・切り上げ `ceil100`・名称 `limitLabelOf`・(翻,符)の存在 `isValidHanFu`)・支払い(和了 `calcPayment`、基本点から `paymentFromBase`)・開始時の持ち点 `mleagueStartScore`・順位付け `rankSeatsByScore`(同点は起家順)・順位精算 | `engine/score.dart` |
 | シャンテン(七対子 `chiitoiShanten`・国士 `kokushiShanten` を含む)・待ち・和了形 | `engine/hand.dart` |
-| 鳴き候補(チー形 `allChiForms`/`chiTileOptions`・ポン晒し) | `engine/call_options.dart` |
-| 喰い替え禁止 | `engine/kuikae.dart` |
-| 現物・スジなどの安全度 | `engine/safety.dart` |
-| 牌譜DB表記・鳴きブロック規約(鳴いた牌の位置 `calledTilePosition`、卓の副露表示も使う・暗槓で表向きに見せる2枚 `ankanFaceUp`)・和了 description(`agariDescription`/`limitLabelFromDescription`) | `engine/paifu_record.dart` |
+| 鳴き候補(チー形 `allChiForms`/`chiTileOptions`・ポン晒し。切れる牌が残らないチーは `chiTileOptions` が候補に出さない) | `engine/call_options.dart` |
+| 喰い替え禁止(切る牌を勧める関数には `forbidden` で渡す。反則になる牌を勧めない) | `engine/kuikae.dart` |
+| 役の翻数 `yakuHanTable`/`yakuHanOf`(門前・副露。点数計算とアドバイスで共用)・平和の形 `isPinfuWin` | `engine/yaku.dart` |
+| 門前の判定 `isMenzenWith` | `engine/meld.dart` |
+| 牌譜イベントの JSON(ドラ表示 `doraIndicatorEvent`・和了 `agariEvent`・流局 `ryukyokuEvent`・試合結果 `gameResultsJson`)・役満を含む牌譜の翻数 `WinScore.recordHan`(`yaku.dart`) | `engine/paifu_record.dart` |
+| CPU を席に着ける(顔文字の送信口も配線)`seatCpu` | `engine/ai.dart` |
+| 局の開始時の点数 `kyokuStartScores`・和了牌の読み取り `PaifuEvent.winningTileValue` | `paifu/paifu_db.dart` |
+| ゴーストの早送りが突入点に追いついたか `ghostCaughtUp` | `paifu/ghost.dart` |
+| 点数・ポイントの増減の色 `signColor` | `ui/widgets/result_overlay.dart` |
+| 大きなボタン `MenuButton`(アイコンは省略可) | `ui/widgets/menu_button.dart` |
+| 現物・スジなどの安全度・見えている牌からの残り枚数 `remainingOf`(鳴かれた牌は副露の側だけで数える) | `engine/safety.dart` |
+| 打牌後のシャンテンと受け入れ `ukeireAfterDiscard`(合計 `ukeireTotal`)・脅威すべてに対する安全度 `worstRisk` | `engine/advisor.dart` |
+| 切る牌の代表 `Tile.representatives`(赤5と通常の5があれば通常) | `engine/tile.dart` |
+| 副露の牌を集める `meldTilesOf` | `engine/meld.dart` |
+| 端末内でエンジンが動くセッションの共通部分 `EngineSideSession`(ソロ・ホスト) | `session/game_session.dart` |
+| 牌譜を記録しながら対局を始める `runWithPaifu` | `paifu/my_paifu_store.dart` |
+| 経路の開始と失敗理由 `startLink`・`linkUnsupported` | `net/transport.dart` |
+| 部屋名 `roomNameOf` | `net/protocol.dart` |
+| 中断した対局のカード `SuspendedGameCard`(ホストの帯 `ResumeBanner` と参加者の復帰カードで共用) | `ui/widgets/resume_banner.dart` |
+| BLE の広告の中身 `bleAdvertisementFor`・部屋の照合 `BleRoom.isRoom` | `net/ble_transport.dart` |
+| テストの補助(牌の表記 `tiles`・待ち合わせ `waitUntil`・記録用のエージェント) | `test/helpers.dart` |
+| 牌譜DB表記・鳴きブロック規約(鳴いた牌の位置 `calledTilePosition`、卓の副露表示も使う・暗槓で表向きに見せる2枚 `ankanFaceUp`・副露の並び `meldFaceTiles`=暗槓は両端伏せで赤は内側)・和了 description(`agariDescription`/`limitLabelFromDescription`) | `engine/paifu_record.dart` |
 | 表示文言(局「東1局/南3局1本場」`kyokuLabel`・風「東家」`seatWindName`・符号付き点差 `formatSignedPoints`・翻符 `hanFuLabel`・和了要約 `winSummary`・流局要約 `tenpaiSummary`・CPU名 `cpuPlayerNames`) | `engine/display_text.dart` |
 | 試合ラベル(「第1試合(A卓)」`matchLabelOf`・卓名 `tableLetterOf`)・複数卓判定(`PaifuDb.hasMultipleTables`/`multiTableDates`) | `paifu/paifu_db.dart`(データ型・純粋関数)/ `paifu/paifu_db_native.dart`(`PaifuDb` の sqlite 実装。Web は `paifu_db_stub.dart`) |
-| 牌の表示名(「赤5萬」「東」`Tile.displayName`)・ドラ種集合 `Tile.doraKinds`・5→赤5 `Tile.redOf`・手牌から1枚抜く(実物優先、無ければ同種)`Tile.takeFrom` | `engine/tile.dart` |
-| 自風(席と親から `seatWindOf`) | `engine/models.dart` |
+| 局の一覧の見出し(日付・試合・局)`KyokuInMatch.matchKyokuLabel` | `paifu/paifu_db.dart` |
+| 牌譜の再生を始めてビューアを開く `openReplay`・`openDbReplay` | `ui/replay_launcher.dart` |
+| 牌の表示名(「赤5萬」「東」`Tile.displayName`)・ドラ種集合 `Tile.doraKinds`・5→赤5 `Tile.redOf`・手牌から1枚抜く(実物優先、無ければ同種)`Tile.takeFrom`・理牌の比較 `Tile.compare` | `engine/tile.dart` |
+| 局の進行(連荘 `dealerContinuesAfter`・次局と積み場 `nextKyokuOf`・最終局 `isFinalKyoku`) | `engine/kyoku_progress.dart` |
+| 自風(席と親から `seatWindOf`)・相対席(下家=1 対面=2 上家=3 `relativeSeatOf`) | `engine/models.dart` |
 | 河の表示規則(鳴かれた牌非表示・宣言牌横向きの移送 `riverDisplayPlan`) | `ui/widgets/table_widgets.dart` |
-| 卓の寸法(縦横の構成 `tableLayoutOf`: 縦横比で横長/縦長を決め、河・手牌・中央パネルの大きさと卓の領域を返す。手牌の下限 `minHandTileWidth`)・縦長かの判定 `isPortraitSize`・折り目の向き `isVerticalFold` | `ui/widgets/table_layout.dart` |
+| 卓の寸法(縦横の構成 `tableLayoutOf`: 縦横比(半開きなら折り目の向き)で横長/縦長を決め、河・手牌・中央パネルの大きさと卓の領域を返す。手牌の下限 `minHandTileWidth`)・縦長かの判定 `isPortraitSize`・折り目の向き `isVerticalFold` | `ui/widgets/table_layout.dart` |
 | 半開きの折り目の取り出し(`halfOpenFoldOf`・領域の座標に直す `localFoldOf`。平らなら null)・片側に収める余白 `foldSideInsets` | `ui/widgets/fold.dart` |
 | 折り目を避ける画面の型(題名と操作 `FoldMenu`・2 列 `TwoPanes`・一覧 `FoldListView`・片側 `FoldSide`)。新しい画面はこのどれかに載せる | `ui/widgets/fold_layout.dart` |
-| 卓の中央の列(対面の河・中央パネル・自分の河。対局と読みクイズで共用)`CenterStack` | `ui/widgets/table_widgets.dart` |
+| 卓の席の配置(上家・下家・中央の列。対局と読みクイズで共用)`TableSeats`・その中央の列 `CenterStack` | `ui/widgets/table_widgets.dart` |
+| リーチ棒 `RiichiStick`・牌の列を折り目の左右に分ける `FoldSplit` | `ui/widgets/table_widgets.dart` |
+| 近距離(nearby)の参加・切断の判定 `NearbyPeerGate`・受信の振り分け `SenderDemux` | `net/nearby_transport.dart` |
 | 全面表示のときに安全領域の外も暗くする `ShadeInsets` | `ui/widgets/result_overlay.dart` |
 | 牌の色付け(ツモ切り=muted・ドラ強調(`doraKindsFrom` は `Tile.doraKinds` の呼び出しのみ)・グロー優先順位) | `ui/widgets/tile_widget.dart` |
-| 自分牌譜の日時・日付の書式 `ownPaifuStamp`/`ownPaifuDate`(`own_paifu_format.dart`)・一覧と読み込み `listOwnPaifu`/`loadOwnPaifu` | `paifu/own_paifu_files.dart` |
+| 自分牌譜の日時・日付の書式 `ownPaifuStamp`/`ownPaifuDate`(`own_paifu_format.dart`)・一覧と読み込み `listOwnPaifu`/`loadOwnPaifu`・削除 `deleteOwnPaifu` | `paifu/own_paifu_files.dart` |
 | 手牌の枚数が合わない局(少牌・多牌)の判定 `hasTileCountFoul` | `paifu/kyoku_state.dart` |
 | 読みクイズの区分名(テンパイ/イーシャンテン/それ以外 `YomiQuizProblem.categoryLabel`) | `paifu/yomi_quiz.dart` |
 

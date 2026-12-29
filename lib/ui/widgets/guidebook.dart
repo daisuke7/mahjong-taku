@@ -245,23 +245,6 @@ class ScoreTablePage extends StatelessWidget {
     );
   }
 
-  Widget _tableTitle(String t) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: Text(
-      t,
-      style: const TextStyle(
-        color: Color(0xFFFFE082),
-        fontSize: 15,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
-
-  Widget _note(String t) => Text(
-    t,
-    style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
-  );
-
   static const _fuList = [20, 25, 30, 40, 50, 60, 70];
   static const _hanList = [1, 2, 3, 4];
 
@@ -269,17 +252,11 @@ class ScoreTablePage extends StatelessWidget {
     // 基本点・丸めは点数計算(engine/score.dart)と同じ関数を使う
     String cell(int fu, int han) {
       if (scoreImpossible(fu: fu, han: han, isTsumo: isTsumo)) return '—';
-      final base = basePointsOf(han, fu);
-      final pay = paymentFromBase(
-        base: base,
+      return _payText(
+        basePointsOf(han, fu),
         isDealer: isDealer,
         isTsumo: isTsumo,
-        honba: 0,
-        riichiSticks: 0,
       );
-      if (!isTsumo) return '${pay.ron}';
-      if (isDealer) return '${pay.tsumoNonDealer} オール';
-      return '${pay.tsumoNonDealer}/${pay.tsumoDealer}';
     }
 
     return _grid(
@@ -292,20 +269,36 @@ class ScoreTablePage extends StatelessWidget {
   }
 
   Widget _limitTable() {
-    final rows = [
-      ('満貫', '8000', '2000オール', '12000', '4000オール'),
-      ('跳満', '12000', '3000オール', '18000', '6000オール'),
-      ('倍満', '16000', '4000オール', '24000', '8000オール'),
-      ('三倍満', '24000', '6000オール', '36000', '12000オール'),
-      ('役満', '32000', '8000オール', '48000', '16000オール'),
-    ];
     return _grid(
       header: ['', '子ロン', '子ツモ', '親ロン', '親ツモ'],
       rows: [
-        for (final r in rows) [r.$1, r.$2, r.$3, r.$4, r.$5],
+        // 満貫・跳満・倍満・三倍満・役満の基本点
+        for (final base in const [2000, 3000, 4000, 6000, 8000])
+          [
+            base == 8000 ? '役満' : limitLabelOf(base),
+            _payText(base, isDealer: false, isTsumo: false),
+            _payText(base, isDealer: false, isTsumo: true),
+            _payText(base, isDealer: true, isTsumo: false),
+            _payText(base, isDealer: true, isTsumo: true),
+          ],
       ],
     );
   }
+}
+
+/// 基本点 [base] の支払いの表記。ロン「8000」、親ツモ「4000オール」、
+/// 子ツモ「2000/4000」(子/親)。額は点数計算と同じ関数で出す。
+String _payText(int base, {required bool isDealer, required bool isTsumo}) {
+  final pay = paymentFromBase(
+    base: base,
+    isDealer: isDealer,
+    isTsumo: isTsumo,
+    honba: 0,
+    riichiSticks: 0,
+  );
+  if (!isTsumo) return '${pay.ron}';
+  if (isDealer) return '${pay.tsumoNonDealer}オール';
+  return '${pay.tsumoNonDealer}/${pay.tsumoDealer}';
 }
 
 /// 点数表で「存在しない (符,翻,ツモ/ロン) の組合せ」なら true
@@ -315,6 +308,36 @@ bool scoreImpossible({
   required int han,
   required bool isTsumo,
 }) => !isValidHanFu(han: han, fu: fu, isTsumo: isTsumo);
+
+/// 各ページで共通の、表の見出し・注記・節の見出し
+Widget _tableTitle(String t) => Padding(
+  padding: const EdgeInsets.only(bottom: 4),
+  child: Text(
+    t,
+    style: const TextStyle(
+      color: Color(0xFFFFE082),
+      fontSize: 15,
+      fontWeight: FontWeight.bold,
+    ),
+  ),
+);
+
+Widget _note(String t) => Text(
+  t,
+  style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
+);
+
+Widget _section(String t) => Padding(
+  padding: const EdgeInsets.only(top: 12, bottom: 4),
+  child: Text(
+    t,
+    style: const TextStyle(
+      color: Color(0xFFFFD54F),
+      fontSize: 16,
+      fontWeight: FontWeight.bold,
+    ),
+  ),
+);
 
 /// 汎用の表(1行目ヘッダー)
 Widget _grid({
@@ -647,11 +670,6 @@ class TileListPage extends StatelessWidget {
       ),
     );
   }
-
-  Widget _note(String t) => Text(
-    t,
-    style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
-  );
 }
 
 // ---------------- 役一覧 ----------------
@@ -801,18 +819,6 @@ class YakuListPage extends StatelessWidget {
     );
   }
 
-  Widget _section(String t) => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 4),
-    child: Text(
-      t,
-      style: const TextStyle(
-        color: Color(0xFFFFD54F),
-        fontSize: 16,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
-
   /// example=手の内の牌姿。meld=1副露(3枚)を指定すると鳴き例になる。
   Widget _yaku(
     String name,
@@ -919,7 +925,7 @@ class FuTablePage extends StatelessWidget {
       children: [
         _note('符 = 副底20符 + 各要素の合計を、10符単位で切り上げ。'),
         const SizedBox(height: 10),
-        _title('基本'),
+        _tableTitle('基本'),
         _grid(
           firstColWidth: 150,
           header: const ['要素', '符'],
@@ -930,7 +936,7 @@ class FuTablePage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        _title('面子(明刻/暗刻・槓)'),
+        _tableTitle('面子(明刻/暗刻・槓)'),
         _fuGrid(
           firstColWidth: 150,
           // ヘッダーの符種は例示牌(1m)付き。明は1枚倒し、暗槓は両端裏向き
@@ -961,18 +967,18 @@ class FuTablePage extends StatelessWidget {
         const SizedBox(height: 6),
         _note('順子は0符。'),
         const SizedBox(height: 14),
-        _title('雀頭'),
+        _tableTitle('雀頭'),
         _fuGrid(
           firstColWidth: 210,
           header: const [_Cell('雀頭'), _Cell('符')],
           rows: const [
             [_Cell('役牌(三元牌・自風・場風)', ex: '77z'), _Cell('+2')],
-            [_Cell('連風牌(自風=場風)', ex: '11z'), _Cell('+2(合計4)')],
+            [_Cell('連風牌(自風=場風)', ex: '11z'), _Cell('+2(4符にしない)')],
             [_Cell('その他', ex: '44p'), _Cell('0')],
           ],
         ),
         const SizedBox(height: 14),
-        _title('待ちの形'),
+        _tableTitle('待ちの形'),
         _fuGrid(
           firstColWidth: 200,
           header: const [_Cell('待ち'), _Cell('符')],
@@ -984,7 +990,7 @@ class FuTablePage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        _title('特例'),
+        _tableTitle('特例'),
         _grid(
           firstColWidth: 200,
           header: const ['形', '符'],
@@ -1003,23 +1009,6 @@ class FuTablePage extends StatelessWidget {
       ],
     );
   }
-
-  Widget _title(String t) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: Text(
-      t,
-      style: const TextStyle(
-        color: Color(0xFFFFE082),
-        fontSize: 15,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
-
-  Widget _note(String t) => Text(
-    t,
-    style: const TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
-  );
 }
 
 // ---------------- 基本用語集 ----------------
@@ -1177,18 +1166,6 @@ class GlossaryPage extends StatelessWidget {
       ],
     );
   }
-
-  Widget _section(String t) => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 6),
-    child: Text(
-      t,
-      style: const TextStyle(
-        color: Color(0xFFFFD54F),
-        fontSize: 16,
-        fontWeight: FontWeight.bold,
-      ),
-    ),
-  );
 
   /// 用語カードの並び。幅に応じた列数で、カードは常に割付幅いっぱいに使う。
   Widget _terms(List<(String, String)> items, double cardWidth) {

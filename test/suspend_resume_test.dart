@@ -7,6 +7,8 @@ import 'package:mahjong_taku/engine/game_engine.dart';
 import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/resume.dart';
 
+import 'helpers.dart' show SilentAgent;
+
 /// 試合中断・復帰(牌譜リプレイ方式)。
 /// エンジンは決定的なので、「局開始時の山 + 記録済みアクション」を
 /// 流し込めば中断時点と完全に同じ状態に到達するはずである。
@@ -20,30 +22,6 @@ class _ObservingCpu extends CpuAgent {
   void onView(GameView view) {
     lastView = view;
     super.onView(view);
-  }
-}
-
-/// 一切応答しないエージェント(リプレイの到達点で完全に停止させる)
-class _BlockingAgent implements PlayerAgent {
-  GameView? lastView;
-  int prompts = 0;
-
-  @override
-  void onView(GameView view) => lastView = view;
-
-  @override
-  void onEmote(int seat, int emoji) {}
-
-  @override
-  Future<TurnAction> onTurn(TurnPrompt prompt) {
-    prompts++;
-    return Completer<TurnAction>().future;
-  }
-
-  @override
-  Future<ReactAction> onReact(ReactPrompt prompt) {
-    prompts++;
-    return Completer<ReactAction>().future;
   }
 }
 
@@ -101,7 +79,7 @@ void main() {
         advanceDelayMs: 0,
         autoPlayDelayMs: 0,
       );
-      final blockers = List.generate(4, (_) => _BlockingAgent());
+      final blockers = List.generate(4, (_) => SilentAgent());
       for (var i = 0; i < 4; i++) {
         resumed.setAgent(i, blockers[i]);
       }

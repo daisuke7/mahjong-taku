@@ -7,7 +7,7 @@ import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// CPUの攻め打牌(攻撃アドバイスの転用)。
 /// - シャンテンを落とす打牌は選ばない(手戻りしない)

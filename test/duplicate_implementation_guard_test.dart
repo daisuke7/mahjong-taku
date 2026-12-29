@@ -48,9 +48,21 @@ void main() {
       '役牌の翻数の足し算は yakuhaiHan だけ',
     ),
     (
-      RegExp(r'- dealer \+ 4\) % 4'),
+      // 説明文(///)に書いた式は数えない
+      RegExp(r'^(?!\s*//).*- [\w.]+ \+ 4\) % 4', multiLine: true),
       {'lib/engine/models.dart'},
-      '自風の式は seatWindOf だけ',
+      '相対席・自風の式は relativeSeatOf / seatWindOf だけ',
+    ),
+    (
+      RegExp(r'\bcalcWaits\('),
+      // ai.dart は受け入れ枚数の比較だけに使う(理由は同ファイルのコメント)
+      {'lib/engine/hand.dart', 'lib/engine/ai.dart'},
+      '聴牌・待ちは calcLiveWaits で求める(calcWaits は内部部品)',
+    ),
+    (
+      RegExp(r'[kK]yoku(Num)?(\+\+| > 4| == 4)'),
+      {'lib/engine/kyoku_progress.dart'},
+      '次局・最終局の判定は nextKyokuOf / isFinalKyoku だけ',
     ),
     (
       RegExp(r'\b\w+ / 24\b|/ 16\.2\b|w \* 0\.3[46]\b'),
@@ -121,6 +133,101 @@ void main() {
       RegExp(r'[hH]eight > \w+\.(maxW|w)idth'),
       {'lib/ui/widgets/table_layout.dart'},
       '縦長かどうかの判定は isPortraitSize だけ',
+    ),
+    (
+      RegExp(r'unawaited\(session\.run\(\)\)'),
+      {'lib/ui/replay_launcher.dart'},
+      '牌譜の再生を始めてビューアを開く処理は openReplay / openDbReplay だけ',
+    ),
+    (
+      RegExp(r'sortKey\([^)]*\) - '),
+      {'lib/engine/tile.dart'},
+      '理牌の比較は Tile.compare だけ',
+    ),
+    (
+      RegExp(r'\b13 \* '),
+      {'lib/engine/yaku.dart'},
+      '役満を翻数に直す式は WinScore.recordHan だけ',
+    ),
+    (
+      RegExp(r"'(dora_type': ura|is_yakuman': |is_tenpai': )"),
+      {'lib/engine/paifu_record.dart'},
+      '牌譜イベント(ドラ表示・和了・流局)の JSON は paifu_record.dart の関数だけ',
+    ),
+    (
+      RegExp(r'every\(\s*\(\w+\) => \w+\.keepsConcealed'),
+      {'lib/engine/meld.dart'},
+      '門前の判定は isMenzenWith だけ',
+    ),
+    (
+      RegExp(r'\.castEmote = '),
+      {'lib/engine/ai.dart'},
+      'CPU を席に着ける処理は seatCpu だけ',
+    ),
+    (
+      RegExp(r'onEmoteFromClient = '),
+      {'lib/net/host.dart'},
+      'ゲストを席に着ける処理は HostServer._seatClient だけ',
+    ),
+    (
+      RegExp(r"RegExp\('\^t'\)"),
+      {'lib/paifu/paifu_db.dart'},
+      "和了牌の先頭の 't' を除く処理は winningTileValue だけ",
+    ),
+    (
+      RegExp(r'0xFFE57373'),
+      {'lib/ui/widgets/result_overlay.dart'},
+      '点数の増減の色は signColor だけ',
+    ),
+    (
+      RegExp(r'\.\.\.m\.tiles,?\s*\]'),
+      {'lib/engine/meld.dart'},
+      '副露の牌を集める処理は meldTilesOf だけ',
+    ),
+    (
+      RegExp(r'\bukeireMap\('),
+      {'lib/engine/advisor.dart'},
+      '打牌後の受け入れは ukeireAfterDiscard で求める(ukeireMap は内部部品)',
+    ),
+    (
+      RegExp(r'\bthreatRisk\('),
+      {'lib/engine/advisor.dart'},
+      '脅威すべてに対する安全度は worstRisk で求める',
+    ),
+    (
+      RegExp(r'paifuRecorder = MyPaifuStore'),
+      {'lib/paifu/my_paifu_store.dart'},
+      '牌譜を記録しながら対局を始める処理は runWithPaifu だけ',
+    ),
+    (
+      RegExp(r"'この端末では利用できません'"),
+      {'lib/net/transport.dart'},
+      '経路の開始と失敗理由は startLink / linkUnsupported だけ',
+    ),
+    (
+      RegExp(r"(ame|hostName)\}?の卓'"),
+      {'lib/net/protocol.dart'},
+      '部屋名の付け方は roomNameOf だけ',
+    ),
+    (
+      RegExp(r"json\['rev'\]"),
+      {'lib/session/suspend.dart'},
+      '復帰データのリビジョンの読み取りは revisionOf だけ',
+    ),
+    (
+      RegExp(r"'(タンヤオ|断么九|平和|ピンフ|混一色|ホンイツ)'[,:] \(?(menzen|isMenzen|\d)"),
+      {'lib/engine/yaku.dart'},
+      '役の翻数は yakuHanTable だけ',
+    ),
+    (
+      RegExp(r'Colors\.red,\s*shape: BoxShape\.circle'),
+      {'lib/ui/widgets/table_widgets.dart'},
+      'リーチ棒の描画は RiichiStick だけ',
+    ),
+    (
+      RegExp(r'\* 100\)\.toStringAsFixed\(1\)\}%'),
+      {'lib/bench/jev_report.dart'},
+      '割合の表記は percentLabel だけ',
     ),
   ];
 

@@ -124,7 +124,7 @@ class SuspendStore {
   /// 保存データを現行リビジョン([suspendDataRevision])へマイグレーションする。
   /// 読めない(未知の新しい)リビジョンは null を返して無視する。
   static Map<String, dynamic>? _migrate(Map<String, dynamic> json) {
-    var rev = json['rev'] as int? ?? 1; // rev導入前の保存データは1扱い
+    var rev = revisionOf(json);
     var data = json;
     // 将来 rev N → N+1 の変換をここに順番に足していく。
     // rev1 → rev2: 牌の保存表記が int → Mリーグ牌譜DB表記。

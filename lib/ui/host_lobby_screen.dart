@@ -31,7 +31,8 @@ class HostLobbyScreen extends StatefulWidget {
 }
 
 class _HostLobbyScreenState extends State<HostLobbyScreen> {
-  HostServer? _server;
+  HostServer? _server; // 待ち受けを始めた後
+  HostServer? _owned; // 作った時点から(閉じるのはこちら)
   LobbyState? _lobby;
   List<String> _addresses = [];
   StreamSubscription<LobbyState>? _sub;
@@ -65,17 +66,15 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   Future<void> _boot() async {
     try {
       final server = HostServer(
-        roomName: widget.resume?.roomName ?? '${widget.hostName}の卓',
+        roomName: widget.resume?.roomName ?? roomNameOf(widget.hostName),
         hostName: widget.resume?.hostName ?? widget.hostName,
         config: widget.resume?.config ?? widget.config,
         resume: widget.resume,
       );
+      _owned = server;
       await server.start();
       final addresses = await localIpAddresses();
-      if (!mounted) {
-        await server.shutdown();
-        return;
-      }
+      if (!mounted) return; // dispose が閉じている
       setState(() {
         _server = server;
         _lobby = server.lobbyState;
@@ -93,7 +92,7 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   void dispose() {
     _sub?.cancel();
     // 対局開始後はセッション(GameScreen)側がサーバーを管理する
-    if (!_gameStarted) _server?.shutdown();
+    if (!_gameStarted) _owned?.shutdown();
     super.dispose();
   }
 
@@ -125,9 +124,15 @@ class _HostLobbyScreenState extends State<HostLobbyScreen> {
   }
 
   /// 通常ロビーから中断対局の復帰ロビーへ切り替える
-  void _switchToResume() {
+  Future<void> _switchToResume() async {
     final saved = _saved;
     if (saved == null || _starting) return;
+    setState(() => _starting = true);
+    // 待ち受けは端末に 1 つ。この部屋を閉じ終えてから復帰ロビーを開く
+    try {
+      await _owned?.shutdown();
+    } catch (_) {}
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(

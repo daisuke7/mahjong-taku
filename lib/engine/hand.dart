@@ -252,10 +252,15 @@ bool ankanKeepsComposition(List<int> handBefore, int kind, List<int> waits) {
 }
 
 /// 3n+2枚の手から1枚切ったときの最良シャンテン数(CPU の押し引き・鳴き判断と
-/// ベンチマークの特徴量が共有する)
-int bestShantenAfterDiscard(List<int> hand, {required int meldCount}) {
+/// ベンチマークの特徴量が共有する)。[forbidden] は切れない牌種(喰い替え)
+int bestShantenAfterDiscard(
+  List<int> hand, {
+  required int meldCount,
+  List<int> forbidden = const [],
+}) {
   var best = 99;
   for (final t in hand.map(Tile.normalize).toSet()) {
+    if (forbidden.contains(t)) continue;
     final counts = toCounts(hand)..[t] -= 1;
     final s = calcShanten(counts, meldCount: meldCount);
     if (s < best) best = s;

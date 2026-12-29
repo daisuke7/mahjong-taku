@@ -3,7 +3,7 @@ import 'package:mahjong_taku/engine/ai.dart';
 import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// テスト用のビューを組み立てる。seat1がリーチ者
 GameView _view({

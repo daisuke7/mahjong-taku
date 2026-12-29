@@ -2,6 +2,7 @@
 /// 使う(晒す)かを別候補として展開する。牌は実牌ID(赤=34..36)で扱う。
 library;
 
+import 'kuikae.dart';
 import 'tile.dart';
 
 /// 手牌中の指定牌種の実牌を、赤/通常で重複排除して返す(小ID=通常が先)。
@@ -62,6 +63,11 @@ List<List<int>> allChiForms(int calledKind) {
 /// チーで使う手牌2枚の候補(実牌)。上家からの数牌 [calledKind] 前提。
 /// 各位置で手牌の赤/通常を候補に展開するため、赤5が絡むと候補が増える。
 /// 例: 手牌 3s,5s,赤5s に 4s → [[3s,5s],[3s,赤5s]]。
+///
+/// 鳴いた後に切れる牌が喰い替えになる牌しか残らない形は、候補に出さない
+/// (公式規定 第7章 第2条-2(3) に例外は無く、鳴けば必ず反則になるため)。
+/// 例: 手牌 3s,3s,4s,5s に 3s → 残りは 3s,3s だけなのでチーできない。
+/// ポンでは起きない(残りがすべて同種になるには、その牌が 5 枚要る)。
 List<List<int>> chiTileOptions(List<int> hand, int calledKind) {
   if (Tile.isHonor(calledKind)) return const [];
   final has = hand.map(Tile.normalize).toSet();
@@ -69,6 +75,14 @@ List<List<int>> chiTileOptions(List<int> hand, int calledKind) {
   final out = <List<int>>[];
 
   void addShape(int k1, int k2) {
+    final forbidden = chiKuikaeForbidden(
+      [k1, k2, calledKind]..sort(),
+      calledKind,
+    );
+    final rest = [for (final t in hand) Tile.normalize(t)]
+      ..remove(k1)
+      ..remove(k2);
+    if (rest.isNotEmpty && rest.every(forbidden.contains)) return;
     for (final a in uniqueTilesOfKind(hand, k1)) {
       for (final b in uniqueTilesOfKind(hand, k2)) {
         out.add([a, b]);

@@ -4,7 +4,7 @@ import 'package:mahjong_taku/engine/hand.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// 牌効率アドバイザー(ウケ計算)。
 /// CPUの受け入れ計算と共有する ukeireMap と、アドバイス表示用の

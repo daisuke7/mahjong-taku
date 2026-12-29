@@ -33,27 +33,25 @@ import 'package:mahjong_taku/engine/ai.dart'
 import 'package:mahjong_taku/paifu/paifu_db.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-Map<String, String> _opts(List<String> args) {
-  final m = <String, String>{};
+/// 引数を、位置引数と `--名前 値` に分ける。
+({List<String> positional, Map<String, String> opts}) _parseArgs(
+  List<String> args,
+) {
+  final positional = <String>[];
+  final opts = <String, String>{};
   for (var i = 0; i < args.length; i++) {
     if (args[i].startsWith('--')) {
-      m[args[i].substring(2)] = i + 1 < args.length ? args[i + 1] : '';
-      i++;
+      opts[args[i].substring(2)] = i + 1 < args.length ? args[++i] : '';
+    } else {
+      positional.add(args[i]);
     }
   }
-  return m;
+  return (positional: positional, opts: opts);
 }
 
-List<String> _positional(List<String> args) {
-  final out = <String>[];
-  for (var i = 0; i < args.length; i++) {
-    if (args[i].startsWith('--')) {
-      i++;
-    } else {
-      out.add(args[i]);
-    }
-  }
-  return out;
+extension on Map<String, String> {
+  /// 整数のオプション。無いか数でなければ null。
+  int? integer(String name) => int.tryParse(this[name] ?? '');
 }
 
 String groupOf(int gameId) => gameId.isEven ? 'tune' : 'judge';
@@ -65,8 +63,7 @@ Future<void> main(List<String> args) async {
   }
   final cmd = args.first;
   final rest = args.sublist(1);
-  final pos = _positional(rest);
-  final opts = _opts(rest);
+  final (positional: pos, :opts) = _parseArgs(rest);
   switch (cmd) {
     case 'extract':
       await _extract(pos[0], pos[1], opts);
@@ -87,47 +84,41 @@ Future<void> _extract(
   String outPath,
   Map<String, String> opts,
 ) async {
-  final games = int.tryParse(opts['games'] ?? '') ?? 50;
-  final seed = int.tryParse(opts['seed'] ?? '') ?? 1;
-  final season = int.tryParse(opts['season'] ?? '');
+  final games = opts.integer('games') ?? 50;
+  final seed = opts.integer('seed') ?? 1;
+  final season = opts.integer('season');
   // 既定値はクラスの既定(校正済みの現行方針)。オプションで上書き
   const p0 = PushPolicy();
   final policy = PushPolicy(
-    oneShantenValue: int.tryParse(opts['push-one'] ?? '') ?? p0.oneShantenValue,
-    twoShantenValue: int.tryParse(opts['push-two'] ?? '') ?? p0.twoShantenValue,
-    safePushRisk: int.tryParse(opts['push-safe'] ?? '') ?? p0.safePushRisk,
-    deepSafePushRisk:
-        int.tryParse(opts['push-deep-safe'] ?? '') ?? p0.deepSafePushRisk,
+    oneShantenValue: opts.integer('push-one') ?? p0.oneShantenValue,
+    twoShantenValue: opts.integer('push-two') ?? p0.twoShantenValue,
+    safePushRisk: opts.integer('push-safe') ?? p0.safePushRisk,
+    deepSafePushRisk: opts.integer('push-deep-safe') ?? p0.deepSafePushRisk,
   );
   const r0 = RiichiPolicy();
   final riichiPolicy = RiichiPolicy(
-    damaMaxWaits: int.tryParse(opts['dama-waits'] ?? '') ?? r0.damaMaxWaits,
-    damaWallBelow: int.tryParse(opts['dama-wall'] ?? '') ?? r0.damaWallBelow,
-    damaLeadTop: int.tryParse(opts['dama-lead'] ?? '') ?? r0.damaLeadTop,
-    damaMinPoints: int.tryParse(opts['dama-points'] ?? '') ?? r0.damaMinPoints,
+    damaMaxWaits: opts.integer('dama-waits') ?? r0.damaMaxWaits,
+    damaWallBelow: opts.integer('dama-wall') ?? r0.damaWallBelow,
+    damaLeadTop: opts.integer('dama-lead') ?? r0.damaLeadTop,
+    damaMinPoints: opts.integer('dama-points') ?? r0.damaMinPoints,
   );
   const a0 = AttackPolicy();
   final attackPolicy = AttackPolicy(
-    maxUkeireLoss: int.tryParse(opts['attack-loss'] ?? '') ?? a0.maxUkeireLoss,
+    maxUkeireLoss: opts.integer('attack-loss') ?? a0.maxUkeireLoss,
   );
   const c0 = CallPolicy();
   final callPolicy = opts['call'] == 'legacy'
       ? CallPolicy.legacy
       : CallPolicy(
           yakuhaiMinGain:
-              int.tryParse(opts['call-yakuhai-gain'] ?? '') ??
-              c0.yakuhaiMinGain,
+              opts.integer('call-yakuhai-gain') ?? c0.yakuhaiMinGain,
           yakuhaiMaxAfter:
-              int.tryParse(opts['call-yakuhai-after'] ?? '') ??
-              c0.yakuhaiMaxAfter,
+              opts.integer('call-yakuhai-after') ?? c0.yakuhaiMaxAfter,
           yakuhaiMinValue:
-              int.tryParse(opts['call-yakuhai-value'] ?? '') ??
-              c0.yakuhaiMinValue,
-          openMaxAfter:
-              int.tryParse(opts['call-open-after'] ?? '') ?? c0.openMaxAfter,
+              opts.integer('call-yakuhai-value') ?? c0.yakuhaiMinValue,
+          openMaxAfter: opts.integer('call-open-after') ?? c0.openMaxAfter,
           threatMaxAfter:
-              int.tryParse(opts['call-threat-after'] ?? '') ??
-              c0.threatMaxAfter,
+              opts.integer('call-threat-after') ?? c0.threatMaxAfter,
         );
   print('CpuAgent の方針: $policy / $riichiPolicy / $attackPolicy / $callPolicy');
   final raw = sqlite3.open(dbPath, mode: OpenMode.readOnly);
@@ -232,16 +223,16 @@ Future<void> _query(
     print('環境変数 TYPESAFE_API_KEY_MA(または TYPESAFE_API_KEY)が未設定');
     exit(2);
   }
-  final limit = int.tryParse(opts['limit'] ?? '') ?? 100;
+  final limit = opts.integer('limit') ?? 100;
   final kind = opts['kind'] ?? 'all';
   final group = opts['group'] ?? 'tune';
-  final concurrency = int.tryParse(opts['concurrency'] ?? '') ?? 4;
-  final examples = int.tryParse(opts['examples'] ?? '') ?? 0;
+  final concurrency = opts.integer('concurrency') ?? 4;
+  final examples = opts.integer('examples') ?? 0;
   final promptVariant = opts['prompt'] ?? 'v2';
 
   final all = _readJsonl(recordsPath).toList();
   final done = {for (final j in _readJsonl(outPath)) j['id'] as String};
-  final seed = int.tryParse(opts['seed'] ?? '') ?? 1;
+  final seed = opts.integer('seed') ?? 1;
   final threatOnly = opts['threat'] == 'true';
   final pool =
       all
@@ -373,7 +364,7 @@ void _cpuReport(String recordsPath) {
   for (final g in conf.keys.toList()..sort()) {
     final c = conf[g]!;
     print(
-      'リーチ判断($g、プロがテンパイを取った局面): 一致 ${(c.accuracy * 100).toStringAsFixed(1)}% (n=${c.n}) / '
+      'リーチ判断($g、プロがテンパイを取った局面): 一致 ${percentLabel(c.accuracy)} (n=${c.n}) / '
       'プロリーチ×CPUリーチ ${c.tt}・プロリーチ×CPUダマ ${c.tf}・'
       'プロダマ×CPUリーチ ${c.ft}・プロダマ×CPUダマ ${c.ff}',
     );
@@ -393,7 +384,7 @@ void _cpuReport(String recordsPath) {
   for (final g in callConf.keys.toList()..sort()) {
     final c = callConf[g]!;
     print(
-      '鳴き判断($g): 形込み一致 ${callExact[g]!.label} / 鳴く・見送る一致 ${(c.accuracy * 100).toStringAsFixed(1)}% / '
+      '鳴き判断($g): 形込み一致 ${callExact[g]!.label} / 鳴く・見送る一致 ${percentLabel(c.accuracy)} / '
       'プロ鳴く×CPU鳴く ${c.tt}・プロ鳴く×CPU見送り ${c.tf}・'
       'プロ見送り×CPU鳴く ${c.ft}・プロ見送り×CPU見送り ${c.ff}',
     );

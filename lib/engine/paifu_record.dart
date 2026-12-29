@@ -12,6 +12,7 @@
 library;
 
 import 'meld.dart';
+import 'models.dart';
 import 'tile.dart';
 import 'yaku.dart';
 
@@ -62,7 +63,7 @@ String callBlock({
   required int calledTile,
   required int relative,
 }) {
-  final others = _withoutCalled(tiles, calledTile);
+  final others = withoutCalled(tiles, calledTile);
   final pos = calledTilePosition(relative, others.length);
   final parts = [for (final t in others) Tile.dbNotation(t)];
   parts.insert(pos, '-${Tile.dbNotation(calledTile)}');
@@ -71,7 +72,7 @@ String callBlock({
 
 /// チーのブロック表記(鳴いた牌が先頭、残りは昇順)。
 String chiBlock({required List<int> tiles, required int calledTile}) {
-  final others = _withoutCalled(tiles, calledTile);
+  final others = withoutCalled(tiles, calledTile);
   return '-${Tile.dbNotation(calledTile)}'
       '${others.map(Tile.dbNotation).join()}';
 }
@@ -83,6 +84,11 @@ List<int> ankanFaceUp(List<int> tiles) {
     ..sort((a, b) => (Tile.isRed(b) ? 1 : 0) - (Tile.isRed(a) ? 1 : 0));
   return [r[0], r[1]]; // 赤を先頭へ寄せたうちの2枚
 }
+
+/// 副露を画面に並べるときの牌。null は伏せ牌。暗槓は両端を伏せ、赤があれば内側に
+/// 見せる(4 枚とも表向きだと暗槓と分からない。2026-12-29 ユーザー決定)。
+List<int?> meldFaceTiles(Meld m) =>
+    m.type == MeldType.ankan ? [null, ...ankanFaceUp(m.tiles), null] : m.tiles;
 
 /// 暗槓のブロック表記(表向きの中2枚だけを '_' で挟む)。[tiles] の並びは問わない。
 String ankanBlock(List<int> tiles) =>
@@ -96,7 +102,7 @@ String shominkanBlock({
 }) {
   final added = meld.tiles.last;
   final ponTiles = meld.tiles.sublist(0, 3);
-  final relative = (meld.fromSeat - actorSeat + 4) % 4;
+  final relative = relativeSeatOf(meld.fromSeat, actorSeat);
   final base = callBlock(
     tiles: ponTiles,
     calledTile: meld.calledTile,
@@ -109,10 +115,11 @@ String shominkanBlock({
       '-${Tile.dbNotation(added)}${base.substring(insertAt)}';
 }
 
-List<int> _withoutCalled(List<int> tiles, int calledTile) {
+/// 副露の牌から鳴いた牌を除いた残り(昇順)。
+List<int> withoutCalled(List<int> tiles, int calledTile) {
   final others = [...tiles];
   Tile.takeFrom(others, calledTile);
-  return others..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+  return others..sort(Tile.compare);
 }
 
 /// 牌譜DBの agari_event.description 表記(「役満」「40符5飜 満貫8000」)。
@@ -197,3 +204,75 @@ const Set<String> dbYakuNames = {
   '天和',
   '地和',
 };
+
+// ---- 牌譜イベントの JSON(対戦エンジンと手動記録が共有) ----
+
+/// ドラ表示牌。[ura] なら裏ドラ。
+Map<String, dynamic> doraIndicatorEvent(int tile, {bool ura = false}) => {
+  'type': 'dora_indicator',
+  'dora_type': ura ? 'ura' : 'omote',
+  'dora_indicator': Tile.dbNotation(tile),
+};
+
+/// 和了。[fromSeat] が null ならツモ。[points] は供託・本場込みの総取得点(本家DB同様)、
+/// [declared] は申告点。[score] が null なら点数だけの手動入力。
+Map<String, dynamic> agariEvent({
+  required int seat,
+  required int? fromSeat,
+  required int winTile,
+  required int points,
+  required WinScore? score,
+  required String label,
+  required int declared,
+}) {
+  final tile = Tile.dbNotation(winTile);
+  return {
+    'type': fromSeat == null ? 'tsumo' : 'ron',
+    'actor_player_id': seat,
+    'target_player_id': fromSeat,
+    'points': points,
+    'winning_tile': fromSeat == null ? 't$tile' : tile,
+    'fu': score?.fu ?? 0,
+    'han': score?.recordHan ?? 0,
+    'is_yakuman': score?.isYakuman ?? false,
+    'description': score == null
+        ? '手動入力 $declared'
+        : agariDescription(
+            isYakuman: score.isYakuman,
+            fu: score.fu,
+            han: score.han,
+            label: label,
+            declared: declared,
+          ),
+    'yaku': score == null ? const [] : yakuToJson(score.yaku),
+  };
+}
+
+/// 流局。
+Map<String, dynamic> ryukyokuEvent({
+  required List<int> tenpaiSeats,
+  required List<int> scoreChanges,
+}) => {
+  'type': 'ryukyoku',
+  'players': [
+    for (var i = 0; i < 4; i++)
+      {
+        'player_id': i,
+        'is_tenpai': tenpaiSeats.contains(i),
+        'points': scoreChanges[i],
+      },
+  ],
+};
+
+/// 試合結果(席順)。引数は精算(settleGame)の結果。
+List<Map<String, dynamic>> gameResultsJson(
+  ({List<int> ranking, List<int> finalScores, List<double> points}) settled,
+) => [
+  for (var i = 0; i < 4; i++)
+    {
+      'player_id': i,
+      'score': settled.finalScores[i],
+      'points': settled.points[i],
+      'rank': settled.ranking.indexOf(i) + 1,
+    },
+];

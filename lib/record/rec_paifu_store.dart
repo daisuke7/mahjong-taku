@@ -72,10 +72,6 @@ class RecPaifuStore {
   }
 
   static Future<void> deleteGame(String id) async {
-    if (!Features.localFiles) return;
-    try {
-      final f = await _file(id);
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
+    if (Features.localFiles) await deleteOwnPaifu(await _file(id));
   }
 }

@@ -2,26 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/hand.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
-/// 文字列表記から牌リストを作る: '123m456p789s11z' 形式
-/// z: 1=東 2=南 3=西 4=北 5=白 6=發 7=中 / 0=赤5(例: 0m=赤5萬)
-List<int> tiles(String notation) {
-  final result = <int>[];
-  final buffer = <int>[];
-  for (final ch in notation.split('')) {
-    if (ch == 'm' || ch == 'p' || ch == 's') {
-      final base = {'m': 0, 'p': 9, 's': 18}[ch]!;
-      final red = {'m': Tile.red5m, 'p': Tile.red5p, 's': Tile.red5s}[ch]!;
-      result.addAll(buffer.map((n) => n == 0 ? red : base + n - 1));
-      buffer.clear();
-    } else if (ch == 'z') {
-      result.addAll(buffer.map((n) => 26 + n));
-      buffer.clear();
-    } else {
-      buffer.add(int.parse(ch));
-    }
-  }
-  return result..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
-}
+import 'helpers.dart' show tiles;
 
 void main() {
   group('和了判定', () {

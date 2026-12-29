@@ -71,8 +71,7 @@ class KyokuTileState {
     switch (ev.type) {
       case 'haipai':
         final seat = seatOf[ev.actorPlayerId]!;
-        hands[seat] = Tile.parse(ev.hand!)
-          ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+        hands[seat] = Tile.parse(ev.hand!)..sort(Tile.compare);
       case 'draw':
         final seat = seatOf[ev.actorPlayerId]!;
         drawn[seat] = Tile.parse(ev.tile!).single;
@@ -102,8 +101,7 @@ class KyokuTileState {
   /// 手牌+ツモ牌(あれば)をソートして返す
   List<int> handWithDrawn(int seat) {
     final d = drawn[seat];
-    return [...hands[seat], ?d]
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    return [...hands[seat], ?d]..sort(Tile.compare);
   }
 
   void _applyDiscard(int seat, PaifuEvent ev) {
@@ -128,8 +126,7 @@ class KyokuTileState {
     final seat = seatOf[ev.actorPlayerId]!;
     final target = seatOf[ev.targetPlayerId]!;
     final called = Tile.parse(ev.tile!).single;
-    final tiles = parseBlockTiles(ev.block!)
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    final tiles = parseBlockTiles(ev.block!)..sort(Tile.compare);
     // 鳴いた牌以外は自分の手から出す
     final fromHand = [...tiles];
     Tile.takeFrom(fromHand, called);
@@ -158,8 +155,7 @@ class KyokuTileState {
     final i = melds[seat].indexWhere(
       (m) => m.type == MeldType.pon && Tile.normalize(m.tiles[0]) == kind,
     );
-    final tiles = parseBlockTiles(ev.block!)
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    final tiles = parseBlockTiles(ev.block!)..sort(Tile.compare);
     // 加えた1枚(ポンに無かった牌)を手牌から出す
     final added = [...tiles];
     if (i >= 0) {
@@ -189,7 +185,7 @@ class KyokuTileState {
     final tiles = [
       for (final t in hands[seat])
         if (Tile.normalize(t) == kind) t,
-    ]..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    ]..sort(Tile.compare);
     hands[seat].removeWhere((t) => Tile.normalize(t) == kind);
     melds[seat].add(
       Meld(
@@ -207,6 +203,6 @@ class KyokuTileState {
     drawn[seat] = null;
     hands[seat]
       ..add(d)
-      ..sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+      ..sort(Tile.compare);
   }
 }

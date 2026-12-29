@@ -5,7 +5,7 @@ import 'package:mahjong_taku/engine/models.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// 守備アドバイスの「通ったスジ」(リーチが両面待ちと仮定したとき、
 /// 捨牌から通ると読めるスジ。各色 1-4/2-5/3-6/4-7/5-8/6-9 の6本)。

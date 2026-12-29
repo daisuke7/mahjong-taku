@@ -12,8 +12,8 @@ import '../paifu/paifu_db.dart';
 import '../paifu/paifu_store.dart';
 import '../paifu/replay_session.dart';
 import '../record/rec_paifu_store.dart';
-import 'game_screen.dart';
 import 'record_screen.dart';
+import 'replay_launcher.dart';
 import 'widgets/fold_layout.dart';
 
 /// 牌譜ビューアの選択フロー:
@@ -26,7 +26,8 @@ class PaifuBrowserScreen extends StatefulWidget {
   State<PaifuBrowserScreen> createState() => _PaifuBrowserScreenState();
 }
 
-class _PaifuBrowserScreenState extends State<PaifuBrowserScreen> {
+class _PaifuBrowserScreenState extends State<PaifuBrowserScreen>
+    with _RefreshOnReturn {
   PaifuDb? _db;
   String? _error;
 
@@ -83,28 +84,20 @@ class _PaifuBrowserScreenState extends State<PaifuBrowserScreen> {
           label: '🏆 Mリーグの試合',
           subtitle: 'シーズン → ステージ → 試合日 → 試合 → 視点を選んで再生',
           starred: FavoriteStore.gameIds.isNotEmpty,
-          onTap: () => _push(context, _SeasonPickScreen(db: db)),
+          onTap: () => pushAndRefresh(_SeasonPickScreen(db: db)),
         ),
         _PickTile(
           label: '🀄 自分の対局・記録した牌譜',
           subtitle: 'この端末で打った対局と、手動で記録した牌譜',
-          onTap: () => _push(context, const _OwnPickScreen()),
+          onTap: () => pushAndRefresh(const _OwnPickScreen()),
         ),
         _PickTile(
           label: '🔎 局を探す',
           subtitle: 'お気に入り局・役満や一発などのアガリ・通らなかったリーチ',
-          onTap: () => _push(context, _FindPickScreen(db: db)),
+          onTap: () => pushAndRefresh(_FindPickScreen(db: db)),
         ),
       ],
     );
-  }
-
-  Future<void> _push(BuildContext context, Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
-    if (mounted) setState(() {}); // 戻ってきたら★を更新
   }
 }
 
@@ -119,7 +112,8 @@ class _SeasonPickScreen extends StatefulWidget {
   State<_SeasonPickScreen> createState() => _SeasonPickScreenState();
 }
 
-class _SeasonPickScreenState extends State<_SeasonPickScreen> {
+class _SeasonPickScreenState extends State<_SeasonPickScreen>
+    with _RefreshOnReturn {
   bool _favOnly = false; // ★: お気に入り局のある試合だけをフラットに列挙
 
   @override
@@ -140,7 +134,12 @@ class _SeasonPickScreenState extends State<_SeasonPickScreen> {
         title: 'お気に入り局のある試合',
         actions: [toggle],
         emptyText: 'お気に入り局はまだありません。\n再生中に☆を押すとここに並びます。',
-        children: favoriteGameTiles(context, db, favLocs, _pushAndRefresh),
+        children: favoriteGameTiles(
+          context,
+          db,
+          favLocs,
+          (_, w) => pushAndRefresh(w),
+        ),
       );
     }
     return _PickScaffold(
@@ -151,19 +150,10 @@ class _SeasonPickScreenState extends State<_SeasonPickScreen> {
           _PickTile(
             label: s.label,
             starred: favLocs.any((l) => l.seasonId == s.id),
-            onTap: () =>
-                _pushAndRefresh(context, _StagePickScreen(db: db, season: s)),
+            onTap: () => pushAndRefresh(_StagePickScreen(db: db, season: s)),
           ),
       ],
     );
-  }
-
-  Future<void> _pushAndRefresh(BuildContext context, Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
-    if (mounted) setState(() {}); // 戻ってきたら★を更新
   }
 }
 
@@ -223,7 +213,9 @@ class _OwnPickScreen extends StatelessWidget {
           subtitle: 'この端末で打った対局の牌譜(ホスト側で自動保存)',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(builder: (_) => const _MyGamePickScreen()),
+            MaterialPageRoute<void>(
+              builder: (_) => const _OwnGamePickScreen(_OwnPaifuKind.played),
+            ),
           ),
         ),
         _PickTile(
@@ -231,7 +223,9 @@ class _OwnPickScreen extends StatelessWidget {
           subtitle: '放送対局などを見ながら手動で記録した牌譜',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(builder: (_) => const _RecGamePickScreen()),
+            MaterialPageRoute<void>(
+              builder: (_) => const _OwnGamePickScreen(_OwnPaifuKind.recorded),
+            ),
           ),
         ),
       ],
@@ -250,7 +244,8 @@ class _FindPickScreen extends StatefulWidget {
   State<_FindPickScreen> createState() => _FindPickScreenState();
 }
 
-class _FindPickScreenState extends State<_FindPickScreen> {
+class _FindPickScreenState extends State<_FindPickScreen>
+    with _RefreshOnReturn {
   @override
   Widget build(BuildContext context) {
     final db = widget.db;
@@ -264,8 +259,7 @@ class _FindPickScreenState extends State<_FindPickScreen> {
               ? 'まだありません。再生中に☆を押すとここに並びます'
               : '${favLocs.length}試合',
           starred: favLocs.isNotEmpty,
-          onTap: () => _pushAndRefresh(
-            context,
+          onTap: () => pushAndRefresh(
             Builder(
               builder: (ctx) => _PickScaffold(
                 title: 'お気に入り局のある試合',
@@ -287,28 +281,27 @@ class _FindPickScreenState extends State<_FindPickScreen> {
           _PickTile(
             label: '${_agariIcon(kind)} ${kind.label}',
             subtitle: '${kind.description}(アガリ者の視点で局を再生)',
-            onTap: () =>
-                _pushAndRefresh(context, _AgariListScreen(db: db, kind: kind)),
+            onTap: () => pushAndRefresh(_AgariListScreen(db: db, kind: kind)),
           ),
         _PickTile(
           label: '⚡ 通らなかったリーチ',
           subtitle: '宣言牌をロンされたリーチの一覧(リーチ者の視点で局を再生)',
-          onTap: () => _pushAndRefresh(context, _FailedRiichiScreen(db: db)),
+          onTap: () => pushAndRefresh(_FailedRiichiScreen(db: db)),
         ),
         _PickTile(
           label: '🌅 天和・地和チャンス',
           subtitle: '配牌でテンパイしていた局の一覧(その人の視点で局を再生)',
-          onTap: () => _pushAndRefresh(context, _HaipaiTenpaiScreen(db: db)),
+          onTap: () => pushAndRefresh(_HaipaiTenpaiScreen(db: db)),
         ),
         _PickTile(
           label: '😱 見逃しからのロン和了',
           subtitle: 'ロンできる牌を見逃した後、同じ局でロン和了した一覧(和了者の視点で再生)',
-          onTap: () => _pushAndRefresh(context, _MissedRonScreen(db: db)),
+          onTap: () => pushAndRefresh(_MissedRonScreen(db: db)),
         ),
         _PickTile(
           label: '🏁 全員集合からの決着',
           subtitle: 'オーラス開始時に全員2万点台で、その局で試合が決まった一覧(和了者の視点で再生)',
-          onTap: () => _pushAndRefresh(context, _ZeninShugoScreen(db: db)),
+          onTap: () => pushAndRefresh(_ZeninShugoScreen(db: db)),
         ),
       ],
     );
@@ -324,14 +317,6 @@ class _FindPickScreenState extends State<_FindPickScreen> {
     AgariSearchKind.hadakaTanki => '🃏',
     AgariSearchKind.hellTanki => '😈',
   };
-
-  Future<void> _pushAndRefresh(BuildContext context, Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
-    if (mounted) setState(() {}); // 戻ってきたら★を更新
-  }
 }
 
 class _StagePickScreen extends StatefulWidget {
@@ -344,7 +329,8 @@ class _StagePickScreen extends StatefulWidget {
   State<_StagePickScreen> createState() => _StagePickScreenState();
 }
 
-class _StagePickScreenState extends State<_StagePickScreen> {
+class _StagePickScreenState extends State<_StagePickScreen>
+    with _RefreshOnReturn {
   @override
   Widget build(BuildContext context) {
     final favLocs = widget.db.locateGames(FavoriteStore.gameIds);
@@ -355,20 +341,12 @@ class _StagePickScreenState extends State<_StagePickScreen> {
           _PickTile(
             label: st.label,
             starred: favLocs.any((l) => l.stageId == st.id),
-            onTap: () => _push(
+            onTap: () => pushAndRefresh(
               _DatePickScreen(db: widget.db, season: widget.season, stage: st),
             ),
           ),
       ],
     );
-  }
-
-  Future<void> _push(Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
-    if (mounted) setState(() {});
   }
 }
 
@@ -387,7 +365,8 @@ class _DatePickScreen extends StatefulWidget {
   State<_DatePickScreen> createState() => _DatePickScreenState();
 }
 
-class _DatePickScreenState extends State<_DatePickScreen> {
+class _DatePickScreenState extends State<_DatePickScreen>
+    with _RefreshOnReturn {
   @override
   Widget build(BuildContext context) {
     final favLocs = widget.db.locateGames(FavoriteStore.gameIds);
@@ -400,7 +379,7 @@ class _DatePickScreenState extends State<_DatePickScreen> {
             starred: favLocs.any(
               (l) => l.stageId == widget.stage.id && l.date == d,
             ),
-            onTap: () => _push(
+            onTap: () => pushAndRefresh(
               _GamePickScreen(
                 db: widget.db,
                 season: widget.season,
@@ -411,14 +390,6 @@ class _DatePickScreenState extends State<_DatePickScreen> {
           ),
       ],
     );
-  }
-
-  Future<void> _push(Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
-    if (mounted) setState(() {});
   }
 }
 
@@ -439,7 +410,8 @@ class _GamePickScreen extends StatefulWidget {
   State<_GamePickScreen> createState() => _GamePickScreenState();
 }
 
-class _GamePickScreenState extends State<_GamePickScreen> {
+class _GamePickScreenState extends State<_GamePickScreen>
+    with _RefreshOnReturn {
   @override
   Widget build(BuildContext context) {
     final games = widget.db.games(widget.stage.id, widget.date);
@@ -454,7 +426,7 @@ class _GamePickScreenState extends State<_GamePickScreen> {
             subtitle: [for (final p in widget.db.gamePlayers(g.id)) p.name]
                 .join(' / '),
             starred: FavoriteStore.gameIds.contains(g.mLeagueGameId),
-            onTap: () => _push(
+            onTap: () => pushAndRefresh(
               _PlayerPickScreen(
                 db: widget.db,
                 game: g,
@@ -464,14 +436,6 @@ class _GamePickScreenState extends State<_GamePickScreen> {
           ),
       ],
     );
-  }
-
-  Future<void> _push(Widget screen) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
-    if (mounted) setState(() {});
   }
 }
 
@@ -487,23 +451,12 @@ class _PlayerPickScreen extends StatelessWidget {
   });
 
   Future<void> _start(BuildContext context, int seat) async {
-    // 再生セッションは自前のDB接続を持つ(閲覧用と寿命を分ける)
-    final f = await PaifuStore.dbFile();
-    final session = ReplaySession(
-      db: PaifuDb.open(f.path),
+    await openDbReplay(
+      context,
       gameId: game.id,
       youSeat: seat,
       matchLabel: matchLabel,
       mLeagueGameId: game.mLeagueGameId,
-    );
-    unawaited(session.run());
-    if (!context.mounted) {
-      await session.dispose();
-      return;
-    }
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => GameScreen(session: session)),
     );
   }
 
@@ -540,29 +493,17 @@ Future<void> openKyokuReplay(
   var seat = players.indexWhere((p) => p.id == playerId);
   if (seat < 0) seat = 0;
   final kyokuIndex = db.kyokus(gameId).indexWhere((k) => k.id == kyokuId);
-  final matchLabel = matchLabelOf(
-    matchNumber: game.matchNumber,
-    tableLetter: game.tableLetter,
+  final matchLabel = game.label(
     showTable: db.hasMultipleTables(game.date),
-    date: game.date,
+    withDate: true,
   );
-  final f = await PaifuStore.dbFile();
-  final session = ReplaySession(
-    db: PaifuDb.open(f.path),
+  await openDbReplay(
+    context,
     gameId: gameId,
     youSeat: seat,
     matchLabel: matchLabel,
     mLeagueGameId: game.mLeagueGameId,
     startKyoku: kyokuIndex < 0 ? 0 : kyokuIndex,
-  );
-  unawaited(session.run());
-  if (!context.mounted) {
-    await session.dispose();
-    return;
-  }
-  await Navigator.push(
-    context,
-    MaterialPageRoute<void>(builder: (_) => GameScreen(session: session)),
   );
 }
 
@@ -676,9 +617,7 @@ class _AgariListScreen extends StatelessWidget {
       children: [
         for (final a in list)
           _PickTile(
-            label:
-                '${matchLabelOf(matchNumber: a.matchNumber, tableLetter: a.tableLetter, showTable: multi.contains(a.date), date: a.date)} '
-                '${a.kyokuLabel}',
+            label: a.matchKyokuLabel(showTable: multi.contains(a.date)),
             subtitle:
                 '${winSummary(name: a.winnerName, isTsumo: a.isTsumo, loserName: a.loserName, points: a.points)} '
                 '${a.isYakuman ? '役満' : '(${hanFuLabel(a.han, a.fu)})'} ${a.yaku}',
@@ -714,9 +653,7 @@ class _FailedRiichiScreen extends StatelessWidget {
       children: [
         for (final fr in list)
           _PickTile(
-            label:
-                '${matchLabelOf(matchNumber: fr.matchNumber, tableLetter: fr.tableLetter, showTable: multi.contains(fr.date), date: fr.date)} '
-                '${fr.kyokuLabel}',
+            label: fr.matchKyokuLabel(showTable: multi.contains(fr.date)),
             subtitle:
                 '${fr.riichiName} のリーチ宣言牌 ${tileLabelOf(fr.declTile)} を '
                 '${fr.winnerName} がロン(${fr.points}点)',
@@ -751,9 +688,7 @@ class _HaipaiTenpaiScreen extends StatelessWidget {
       children: [
         for (final h in list)
           _PickTile(
-            label:
-                '${matchLabelOf(matchNumber: h.matchNumber, tableLetter: h.tableLetter, showTable: multi.contains(h.date), date: h.date)} '
-                '${h.kyokuLabel}',
+            label: h.matchKyokuLabel(showTable: multi.contains(h.date)),
             subtitle:
                 '${h.name}(${h.chanceLabel}) ${h.hand} → '
                 '${h.firstTile.isEmpty ? '' : '${tileLabelOf(h.firstTile)} '}'
@@ -790,9 +725,7 @@ class _MissedRonScreen extends StatelessWidget {
       children: [
         for (final m in list)
           _PickTile(
-            label:
-                '${matchLabelOf(matchNumber: m.matchNumber, tableLetter: m.tableLetter, showTable: multi.contains(m.date), date: m.date)} '
-                '${m.kyokuLabel}',
+            label: m.matchKyokuLabel(showTable: multi.contains(m.date)),
             subtitle:
                 '${m.winnerName}: ${tileLabelOf(m.missedTile)}(${m.missedFromName})を見逃し → '
                 '${m.loserName}から${tileLabelOf(m.ronTile)}でロン ${m.points}点'
@@ -829,9 +762,7 @@ class _ZeninShugoScreen extends StatelessWidget {
       children: [
         for (final z in list)
           _PickTile(
-            label:
-                '${matchLabelOf(matchNumber: z.matchNumber, tableLetter: z.tableLetter, showTable: multi.contains(z.date), date: z.date)} '
-                '${z.kyokuLabel}',
+            label: z.matchKyokuLabel(showTable: multi.contains(z.date)),
             subtitle:
                 '${z.startScoresLabel}\n'
                 '${z.resultLabel} → 1位 ${z.winnerName}'
@@ -849,17 +780,63 @@ class _ZeninShugoScreen extends StatelessWidget {
   }
 }
 
-// ---------------- 自分の対局 ----------------
+// ---------------- 自分の対局・記録した牌譜 ----------------
 
-class _MyGamePickScreen extends StatefulWidget {
-  const _MyGamePickScreen();
+/// 端末に保存した牌譜の 2 種類。どちらも同じ形の JSON なので、画面は共通。
+enum _OwnPaifuKind {
+  /// アプリで打った対局(自動で貯まる)
+  played(
+    title: '自分の対局',
+    noun: '対局',
+    unfinished: '途中終了',
+    emptyText: 'まだ保存された対局がありません。\nソロや通信対戦をホストとして打つと自動で貯まります。',
+    list: MyPaifuStore.listGames,
+    load: MyPaifuStore.loadGame,
+    delete: MyPaifuStore.deleteGame,
+  ),
 
-  @override
-  State<_MyGamePickScreen> createState() => _MyGamePickScreenState();
+  /// 手動で記録した牌譜
+  recorded(
+    title: '記録した牌譜',
+    noun: '記録',
+    unfinished: '記録のみ',
+    list: RecPaifuStore.listGames,
+    load: RecPaifuStore.loadGame,
+    delete: RecPaifuStore.deleteGame,
+  );
+
+  final String title;
+  final String noun;
+  final String unfinished;
+  final String emptyText;
+  final Future<List<OwnPaifuSummary>> Function() list;
+  final Future<Map<String, dynamic>?> Function(String id) load;
+  final Future<void> Function(String id) delete;
+
+  const _OwnPaifuKind({
+    required this.title,
+    required this.noun,
+    required this.unfinished,
+    this.emptyText = '',
+    required this.list,
+    required this.load,
+    required this.delete,
+  });
 }
 
-class _MyGamePickScreenState extends State<_MyGamePickScreen> {
+class _OwnGamePickScreen extends StatefulWidget {
+  final _OwnPaifuKind kind;
+
+  const _OwnGamePickScreen(this.kind);
+
+  @override
+  State<_OwnGamePickScreen> createState() => _OwnGamePickScreenState();
+}
+
+class _OwnGamePickScreenState extends State<_OwnGamePickScreen> {
   List<OwnPaifuSummary>? _games;
+
+  _OwnPaifuKind get _kind => widget.kind;
 
   @override
   void initState() {
@@ -868,7 +845,7 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
   }
 
   Future<void> _load() async {
-    final games = await MyPaifuStore.listGames();
+    final games = await _kind.list();
     if (mounted) setState(() => _games = games);
   }
 
@@ -877,7 +854,9 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('牌譜を削除'),
-        content: Text('${g.date} の対局(${g.names.join(' / ')})を削除しますか?'),
+        content: Text(
+          '${g.date} の${_kind.noun}(${g.names.join(' / ')})を削除しますか?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -891,7 +870,7 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
       ),
     );
     if (ok == true) {
-      await MyPaifuStore.deleteGame(g.id);
+      await _kind.delete(g.id);
       await _load();
     }
   }
@@ -900,14 +879,28 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
   Widget build(BuildContext context) {
     final games = _games;
     return _PickScaffold(
-      title: '自分の対局',
-      emptyText: games == null
-          ? '読み込み中…'
-          : 'まだ保存された対局がありません。\nソロや通信対戦をホストとして打つと自動で貯まります。',
+      title: _kind.title,
+      emptyText: games == null ? '読み込み中…' : _kind.emptyText,
       children: [
+        if (_kind == _OwnPaifuKind.recorded)
+          _PickTile(
+            label: '✍️ 新しく記録する',
+            subtitle: '放送対局などを見ながら牌譜を記録する',
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const RecordSetupScreen(),
+                ),
+              );
+              await _load();
+            },
+          ),
         for (final g in games ?? const <OwnPaifuSummary>[])
           _PickTile(
-            label: '${g.date} ${g.kyokuCount}局${g.finished ? '' : ' (途中終了)'}',
+            label:
+                '${g.date} ${g.kyokuCount}局'
+                '${g.finished ? '' : ' (${_kind.unfinished})'}',
             subtitle: [
               for (var i = 0; i < g.names.length; i++)
                 '${g.names[i]} ${g.lastScores[i]}',
@@ -915,7 +908,7 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => _MyPlayerPickScreen(summary: g),
+                builder: (_) => _OwnPlayerPickScreen(_kind, summary: g),
               ),
             ),
             onLongPress: () => _confirmDelete(g),
@@ -925,150 +918,24 @@ class _MyGamePickScreenState extends State<_MyGamePickScreen> {
   }
 }
 
-class _MyPlayerPickScreen extends StatelessWidget {
+class _OwnPlayerPickScreen extends StatelessWidget {
+  final _OwnPaifuKind kind;
   final OwnPaifuSummary summary;
 
-  const _MyPlayerPickScreen({required this.summary});
+  const _OwnPlayerPickScreen(this.kind, {required this.summary});
 
   Future<void> _start(BuildContext context, int seat) async {
-    final game = await MyPaifuStore.loadGame(summary.id);
+    final game = await kind.load(summary.id);
     if (game == null || !context.mounted) return;
-    final session = ReplaySession(
-      db: MyPaifuSource(game),
-      gameId: MyPaifuSource.soloGameId,
-      youSeat: seat,
-      matchLabel: '自分の対局 ${summary.date}',
-      mLeagueGameId: summary.id, // お気に入り・ゴースト試行のキーに使う
-    );
-    unawaited(session.run());
-    await Navigator.push(
+    await openReplay(
       context,
-      MaterialPageRoute(builder: (_) => GameScreen(session: session)),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return _PickScaffold(
-      title: 'どの視点で見る?',
-      children: [
-        for (var i = 0; i < summary.names.length; i++)
-          _PickTile(
-            label: summary.names[i],
-            subtitle: seatFromChiichaLabel(i),
-            onTap: () => _start(context, i),
-          ),
-      ],
-    );
-  }
-}
-
-// ---------------- 記録した牌譜(手動記録) ----------------
-
-class _RecGamePickScreen extends StatefulWidget {
-  const _RecGamePickScreen();
-
-  @override
-  State<_RecGamePickScreen> createState() => _RecGamePickScreenState();
-}
-
-class _RecGamePickScreenState extends State<_RecGamePickScreen> {
-  List<OwnPaifuSummary>? _games;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final games = await RecPaifuStore.listGames();
-    if (mounted) setState(() => _games = games);
-  }
-
-  Future<void> _confirmDelete(OwnPaifuSummary g) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('牌譜を削除'),
-        content: Text('${g.date} の記録(${g.names.join(' / ')})を削除しますか?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('キャンセル'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('削除'),
-          ),
-        ],
+      ReplaySession(
+        db: MyPaifuSource(game),
+        gameId: MyPaifuSource.soloGameId,
+        youSeat: seat,
+        matchLabel: '${kind.title} ${summary.date}',
+        mLeagueGameId: summary.id, // お気に入り・ゴースト試行のキーに使う
       ),
-    );
-    if (ok == true) {
-      await RecPaifuStore.deleteGame(g.id);
-      await _load();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final games = _games;
-    return _PickScaffold(
-      title: '記録した牌譜',
-      children: [
-        _PickTile(
-          label: '✍️ 新しく記録する',
-          subtitle: '放送対局などを見ながら牌譜を記録する',
-          onTap: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => const RecordSetupScreen(),
-              ),
-            );
-            await _load();
-          },
-        ),
-        if (games != null)
-          for (final g in games)
-            _PickTile(
-              label: '${g.date} ${g.kyokuCount}局${g.finished ? '' : ' (記録のみ)'}',
-              subtitle: [
-                for (var i = 0; i < g.names.length; i++)
-                  '${g.names[i]} ${g.lastScores[i]}',
-              ].join(' / '),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => _RecPlayerPickScreen(summary: g),
-                ),
-              ),
-              onLongPress: () => _confirmDelete(g),
-            ),
-      ],
-    );
-  }
-}
-
-class _RecPlayerPickScreen extends StatelessWidget {
-  final OwnPaifuSummary summary;
-
-  const _RecPlayerPickScreen({required this.summary});
-
-  Future<void> _start(BuildContext context, int seat) async {
-    final game = await RecPaifuStore.loadGame(summary.id);
-    if (game == null || !context.mounted) return;
-    final session = ReplaySession(
-      db: MyPaifuSource(game), // 同じ形のJSONなのでそのまま読める
-      gameId: MyPaifuSource.soloGameId,
-      youSeat: seat,
-      matchLabel: '記録した牌譜 ${summary.date}',
-      mLeagueGameId: summary.id, // お気に入り・ゴースト試行のキーに使う
-    );
-    unawaited(session.run());
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => GameScreen(session: session)),
     );
   }
 
@@ -1089,6 +956,17 @@ class _RecPlayerPickScreen extends StatelessWidget {
 }
 
 // ---------------- 共通部品 ----------------
+
+/// 画面を開き、戻ってきたら作り直す(お気に入りの★を更新するため)。
+mixin _RefreshOnReturn<T extends StatefulWidget> on State<T> {
+  Future<void> pushAndRefresh(Widget screen) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
+    if (mounted) setState(() {});
+  }
+}
 
 class _PickScaffold extends StatelessWidget {
   final String title;

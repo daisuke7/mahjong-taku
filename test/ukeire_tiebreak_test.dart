@@ -3,7 +3,7 @@ import 'package:mahjong_taku/engine/advisor.dart';
 import 'package:mahjong_taku/engine/tile.dart';
 
 import 'advisor_test.dart' show makeView;
-import 'hand_test.dart' show tiles;
+import 'helpers.dart' show tiles;
 
 /// 最攻撃打牌(赤グロー)の同率首位タイブレーク。
 /// 受け枚数が同じ打牌候補は くっつき見込み → 残す価値(ドラ・役牌・中寄り)

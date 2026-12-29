@@ -53,6 +53,93 @@ List<RiverTile> riverTiles(List<DiscardInfo> discards) => [
     (discard: discards[p.index], sideways: p.sideways),
 ];
 
+/// リーチ棒(白い棒に赤い点)。
+class RiichiStick extends StatelessWidget {
+  final double width;
+  final double height;
+
+  /// 赤い点の直径
+  final double dot;
+
+  const RiichiStick({
+    super.key,
+    required this.width,
+    required this.height,
+    required this.dot,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(2),
+    ),
+    child: Center(
+      child: Container(
+        width: dot,
+        height: dot,
+        decoration: const BoxDecoration(
+          color: Colors.red,
+          shape: BoxShape.circle,
+        ),
+      ),
+    ),
+  );
+}
+
+/// 牌の列を折り目の左右に分け、どちらも折り目側へ寄せる。
+class FoldSplit extends StatelessWidget {
+  final Widget left;
+  final Widget right;
+
+  /// 折り目に空ける幅
+  final double gap;
+
+  /// 片側の幅。null なら使える幅を半分ずつ使う。
+  final double? halfWidth;
+
+  /// 下端をそろえるか(既定は上下中央)
+  final bool alignBottom;
+
+  const FoldSplit({
+    super.key,
+    required this.left,
+    required this.right,
+    required this.gap,
+    this.halfWidth,
+    this.alignBottom = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final w = halfWidth;
+    Widget half(Widget child, double x) {
+      final aligned = Align(
+        alignment: Alignment(x, alignBottom ? 1 : 0),
+        heightFactor: 1,
+        child: child,
+      );
+      return w == null
+          ? Expanded(child: aligned)
+          : SizedBox(width: w, child: aligned);
+    }
+
+    return Row(
+      mainAxisSize: w == null ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: alignBottom
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.center,
+      children: [
+        half(left, 1),
+        SizedBox(width: gap),
+        half(right, -1),
+      ],
+    );
+  }
+}
+
 /// 捨て牌の河(6枚ずつ折り返し)。鳴かれた牌は表示しない。
 class DiscardRiver extends StatelessWidget {
   final List<DiscardInfo> discards;
@@ -220,23 +307,21 @@ class MeldRow extends StatelessWidget {
 
   Widget _meld(Meld m) {
     if (m.type == MeldType.ankan) {
-      // 両端は伏せ、中2枚を表向き。赤牌があれば表向き側に見せる。
-      final face = ankanFaceUp(m.tiles);
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TileWidget(tile: null, width: tileWidth),
-          TileWidget(tile: face[0], width: tileWidth, dora: _isDora(face[0])),
-          TileWidget(tile: face[1], width: tileWidth, dora: _isDora(face[1])),
-          TileWidget(tile: null, width: tileWidth),
+          for (final t in meldFaceTiles(m))
+            TileWidget(
+              tile: t,
+              width: tileWidth,
+              dora: t != null && _isDora(t),
+            ),
         ],
       );
     }
 
     // 鳴いた牌以外を昇順に並べる
-    final others = List<int>.from(m.tiles);
-    others.remove(m.calledTile);
-    others.sort((a, b) => Tile.sortKey(a) - Tile.sortKey(b));
+    final others = withoutCalled(m.tiles, m.calledTile);
 
     // 加槓は横向き2枚(ポンの牌+足した牌)を縦に重ねる
     Widget called = TileWidget(
@@ -267,7 +352,7 @@ class MeldRow extends StatelessWidget {
     }
 
     // 鳴いた方向: 上家=左端 / 対面=中央 / 下家=右端
-    final rel = (m.fromSeat - ownerSeat + 4) % 4;
+    final rel = relativeSeatOf(m.fromSeat, ownerSeat);
     final pos = calledTilePosition(rel, others.length);
 
     final children = <Widget>[
@@ -358,21 +443,17 @@ class _HiddenHandState extends State<HiddenHand>
           child: TileWidget(tile: null, width: w),
         ),
     ];
-    // 片側 6 枚 + ツモ牌(7.6 牌ぶん)が入る幅
-    Widget half(List<Widget> tiles, MainAxisAlignment align) => SizedBox(
-      width: w * 7.7,
-      child: Row(mainAxisAlignment: align, children: tiles),
-    );
-    final row = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: widget.foldGap > 0
-          ? [
-              half(tiles.take(7).toList(), MainAxisAlignment.end),
-              SizedBox(width: widget.foldGap),
-              half(tiles.skip(7).toList(), MainAxisAlignment.start),
-            ]
-          : tiles,
-    );
+    Widget line(Iterable<Widget> tiles) =>
+        Row(mainAxisSize: MainAxisSize.min, children: tiles.toList());
+    final row = widget.foldGap > 0
+        ? FoldSplit(
+            gap: widget.foldGap,
+            // 片側 6 枚 + ツモ牌(7.6 牌ぶん)が入る幅
+            halfWidth: w * foldedBacksUnits,
+            left: line(tiles.take(7)),
+            right: line(tiles.skip(7)),
+          )
+        : line(tiles);
 
     return Stack(
       alignment: Alignment.centerLeft,
@@ -444,17 +525,11 @@ class SeatArea extends StatelessWidget {
     Widget row(Iterable<int> tiles) =>
         TileRow(tiles: tiles.toList(), tileWidth: w, doraKinds: doraKinds);
     if (gap <= 0) return row(revealHand!);
-    Widget half(Iterable<int> tiles, Alignment align) => SizedBox(
-      width: w * 7.7,
-      child: Align(alignment: align, heightFactor: 1, child: row(tiles)),
-    );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        half(revealHand!.take(7), Alignment.centerRight),
-        SizedBox(width: gap),
-        half(revealHand!.skip(7), Alignment.centerLeft),
-      ],
+    return FoldSplit(
+      gap: gap,
+      halfWidth: w * foldedBacksUnits,
+      left: row(revealHand!.take(7)),
+      right: row(revealHand!.skip(7)),
     );
   }
 
@@ -652,6 +727,58 @@ class CenterStack extends StatelessWidget {
   }
 }
 
+/// 卓の 3 辺と中央(上家・下家・対面の河・中央パネル・自分の河)。対局画面と
+/// 読みクイズが共用する。[seat] には自分から見た席(0=自分 1=下家 2=対面 3=上家)と、
+/// 折り目がその席の並びを横切るときに空ける幅を渡す。
+class TableSeats extends StatelessWidget {
+  final TableLayout lay;
+  final Widget Function(int rel, double foldGap) seat;
+  final Widget Function(CenterPanelPart part) panel;
+
+  /// [CenterStack.bottom] / [CenterStack.shrink]
+  final double bottom;
+  final bool shrink;
+
+  const TableSeats({
+    super.key,
+    required this.lay,
+    required this.seat,
+    required this.panel,
+    this.bottom = 0,
+    this.shrink = false,
+  });
+
+  // 横長では自分と対面、縦長では左右の席を折り目が横切る
+  Widget _seat(int rel) =>
+      seat(rel, lay.isPortrait == rel.isOdd ? lay.foldGap : 0);
+
+  Widget _side(int rel, Alignment alignment, int quarterTurns) => Align(
+    alignment: alignment,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: RotatedBox(quarterTurns: quarterTurns, child: _seat(rel)),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      _side(3, Alignment.centerLeft, 1),
+      _side(1, Alignment.centerRight, 3),
+      Positioned.fill(
+        child: CenterStack(
+          lay: lay,
+          shrink: shrink,
+          bottom: bottom,
+          across: _seat(2),
+          mine: _seat(0),
+          panel: panel,
+        ),
+      ),
+    ],
+  );
+}
+
 /// 中央パネルのどの部分を描くか。半開きの折り目が卓の中央を通るとき、
 /// 折り目の両側に分けて置く。
 enum CenterPanelPart {
@@ -839,23 +966,10 @@ class CenterPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 // リーチ棒(白い棒+赤点)
-                Container(
+                RiichiStick(
                   width: scale * 0.11,
                   height: scale * 0.026,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: Center(
-                    child: Container(
-                      width: scale * 0.022,
-                      height: scale * 0.022,
-                      decoration: const BoxDecoration(
-                        color: Colors.red,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
+                  dot: scale * 0.022,
                 ),
                 SizedBox(width: scale * 0.016),
                 Text(
@@ -940,23 +1054,10 @@ class CenterPanel extends StatelessWidget {
                 if (p.riichi)
                   Padding(
                     padding: EdgeInsets.only(left: scale * 0.02),
-                    child: Container(
+                    child: RiichiStick(
                       width: scale * 0.09,
                       height: scale * 0.02,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: scale * 0.018,
-                          height: scale * 0.018,
-                          decoration: const BoxDecoration(
-                            color: Colors.red,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
+                      dot: scale * 0.018,
                     ),
                   ),
               ],

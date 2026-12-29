@@ -8,6 +8,7 @@ import 'advisor.dart';
 import 'emotes.dart';
 import 'game_engine.dart';
 import 'hand.dart';
+import 'meld.dart';
 import 'models.dart';
 import 'safety.dart';
 import 'tile.dart';
@@ -307,11 +308,7 @@ class CpuAgent implements PlayerAgent {
       final attack =
           attackDiscard(view, forbidden: prompt.forbiddenDiscards) ??
           _chooseDiscard(hand, meldCount, prompt.forbiddenDiscards);
-      var attackRisk = 999;
-      for (final t in threats) {
-        final r = threatRisk(view, hand, Tile.normalize(attack), t);
-        if (r < attackRisk) attackRisk = r;
-      }
+      final attackRisk = worstRisk(view, hand, Tile.normalize(attack), threats);
       if (!_shouldPush(shanten, hand, view, attackRisk: attackRisk)) {
         return TurnAction.discard(
           _chooseSafeDiscard(hand, prompt.forbiddenDiscards, threats, view),
@@ -346,21 +343,13 @@ class CpuAgent implements PlayerAgent {
     if (prompt.riichiTiles.isNotEmpty) {
       int? bestTile;
       if (view != null) {
+        final declarable = Tile.representatives(prompt.riichiTiles);
         for (final o in tenpaiWaits(view)) {
           final d = o.discard;
           if (d == null) continue;
           // 同種に赤と通常があれば通常牌を切って赤を残す
-          final matches =
-              prompt.riichiTiles
-                  .where((t) => Tile.normalize(t) == Tile.normalize(d))
-                  .toList()
-                ..sort(
-                  (a, b) => (Tile.isRed(a) ? 1 : 0) - (Tile.isRed(b) ? 1 : 0),
-                );
-          if (matches.isNotEmpty) {
-            bestTile = matches.first;
-            break;
-          }
+          bestTile = declarable[Tile.normalize(d)];
+          if (bestTile != null) break;
         }
       }
       if (bestTile == null) {
@@ -450,7 +439,7 @@ class CpuAgent implements PlayerAgent {
           windTile(view.roundWind),
         ) >
         0;
-    final menzen = me.melds.every((m) => m.keepsConcealed);
+    final menzen = isMenzenWith(me.melds);
     final before = calcShanten(toCounts(hand), meldCount: meldCount);
     final kind = Tile.normalize(tile);
     // 手の価値(ドラ+赤)。_handValue の門前ボーナスは鳴きの判断では数えない
@@ -505,24 +494,21 @@ class CpuAgent implements PlayerAgent {
     GameView view, {
     int attackRisk = 0,
   }) => policy.shouldPush(
-    shanten: shanten,
+    // アガリ牌を自分で使い切った形は聴牌と認められない(アガれず、流局でも
+    // ノーテン)ので、聴牌としては押さない
+    shanten: shanten == 0 && tenpaiWaits(view).isEmpty ? 1 : shanten,
     handValue: _handValue(hand, view),
     attackRisk: attackRisk,
   );
 
   /// 手の価値の概算(ドラ+赤+門前ならリーチ分1翻)
   int _handValue(List<int> hand, GameView view) {
-    final all = List<int>.from(hand);
-    for (final m in view.players[view.youSeat].melds) {
-      all.addAll(m.tiles);
-    }
-    var value = countDora(all, view.doraIndicators);
-    value += all.where(Tile.isRed).length;
-    final menzen = view.players[view.youSeat].melds.every(
-      (m) => m.keepsConcealed,
-    );
-    if (menzen) value += 1;
-    return value;
+    final melds = view.players[view.youSeat].melds;
+    final value = doraAndRedCount([
+      ...hand,
+      ...meldTilesOf(melds),
+    ], view.doraIndicators);
+    return isMenzenWith(melds) ? value + 1 : value;
   }
 
   /// 降り: 最も安全な牌を切る。安全度は守備アドバイスと同じ threatRisk
@@ -542,11 +528,7 @@ class CpuAgent implements PlayerAgent {
     var bestScore = -1;
     var bestJunk = -99;
     for (final t in candidates) {
-      var score = 999;
-      for (final threat in threats) {
-        final s = threatRisk(view, hand, Tile.normalize(t), threat);
-        if (s < score) score = s;
-      }
+      final score = worstRisk(view, hand, Tile.normalize(t), threats);
       final junk = _junkScore(t);
       if (score > bestScore || (score == bestScore && junk > bestJunk)) {
         bestScore = score;
@@ -586,13 +568,8 @@ class CpuAgent implements PlayerAgent {
       var ukeire = 0;
       if (bestScore == null || shanten <= bestScore[0]) {
         // 受け入れ枚数(シャンテンが進む牌の残り枚数合計)。
-        // 計算はウケ表示(advisor.ukeireMap)と共有する。
-        ukeire = ukeireMap(
-          counts,
-          meldCount: meldCount,
-          shanten: shanten,
-          remainingOf: (k) => _remainingOf(k, hand),
-        ).values.fold(0, (a, b) => a + b);
+        // 計算はウケ表示(advisor.ukeireAfterDiscard)と共有する。
+        ukeire = _ukeireAfter(hand, meldCount, t);
       }
       final kind = Tile.normalize(t);
       final score = [
@@ -624,15 +601,9 @@ class CpuAgent implements PlayerAgent {
 
   /// 打牌後の受け入れ枚数(シャンテンが進む牌の残り枚数合計)
   int _ukeireAfter(List<int> hand, int meldCount, int tile) {
-    final rest = List<int>.from(hand)..remove(tile);
-    final counts = toCounts(rest);
-    final shanten = calcShanten(counts, meldCount: meldCount);
-    return ukeireMap(
-      counts,
-      meldCount: meldCount,
-      shanten: shanten,
-      remainingOf: (k) => _remainingOf(k, hand),
-    ).values.fold(0, (a, b) => a + b);
+    return ukeireTotal(
+      ukeireAfterDiscard(_view, hand, tile, meldCount: meldCount).ukeire,
+    );
   }
 
   /// 見えている範囲での残り枚数
@@ -647,5 +618,15 @@ class CpuAgent implements PlayerAgent {
     if (n == 1 || n == 9) return 2;
     if (n == 2 || n == 8) return 1;
     return 0;
+  }
+}
+
+/// CPU を席に着ける。顔文字の送信口もつなぐ(席は場決めで動くので、席の番号ではなく
+/// エージェントで引く)。
+extension CpuSeating on GameEngine {
+  void seatCpu(int seat, {int thinkMillis = 550, int? seed, bool? connected}) {
+    final cpu = CpuAgent(thinkMillis: thinkMillis, seed: seed);
+    cpu.castEmote = (emoji) => castEmoteFrom(cpu, emoji);
+    setAgent(seat, cpu, connected: connected);
   }
 }

@@ -117,6 +117,18 @@ class HostServer {
   final _lobbyController = StreamController<LobbyState>.broadcast();
 
   bool _started = false;
+
+  /// 部屋を閉じている(以後の入室は受けない)
+  bool _closing = false;
+  Future<void>? _startDone;
+  Future<void>? _shutdownDone;
+
+  /// 直前に閉じた部屋の後片付け。BLE と近距離の待ち受けは端末に 1 つしか無く、
+  /// 前の部屋の後片付けが後から走ると新しい部屋の広告まで止まる(2026-12-29:
+  /// 通常ロビーから復帰ロビーへの切り替えで、復帰ロビーが見つからなかった)。
+  /// 新しい部屋は、これが終わってから待ち受けを始める。
+  static Future<void> _previousShutdown = Future.value();
+
   GameEngine? _engine;
   HostGameSession? session;
 
@@ -142,7 +154,12 @@ class HostServer {
     required this.hostName,
     required this.config,
     this.resume,
+    @visibleForTesting this.bleHostFactory,
   });
+
+  /// テスト用: BLE の待ち受けの差し替え
+  final BleHost Function(void Function(MessageChannel) onChannel)?
+  bleHostFactory;
 
   Stream<LobbyState> get lobbyStream => _lobbyController.stream;
 
@@ -187,7 +204,11 @@ class HostServer {
     return const LobbyPlayer(name: '(CPU)', isCpu: true);
   }
 
-  Future<void> start() async {
+  Future<void> start() => _startDone ??= _start();
+
+  Future<void> _start() async {
+    await _previousShutdown;
+    if (_closing) return;
     HttpServer? http;
     var p = defaultPort;
     for (var i = 0; i < 10; i++) {
@@ -207,31 +228,25 @@ class HostServer {
     } catch (_) {
       // mDNSが使えない環境でも手動IP接続で遊べるようにする
     }
-    // 近距離P2P(共通Wi-Fi不要)の待ち受けも開始する
-    if (nearbySupported) {
-      _nearbyHost = NearbyHost(onChannel: attachChannel);
-      try {
-        nearbyStatus = await _nearbyHost!.start(roomName: roomName);
-      } catch (e) {
-        nearbyStatus = '近距離接続を開始できませんでした';
-      }
-    } else {
-      nearbyStatus = 'この端末では利用できません';
-    }
-    // BLE(Wi-Fi不要・iOS/Android混合可)の待ち受けも開始する
-    if (bleSupported) {
-      _bleHost = BleHost(onChannel: attachChannel);
-      try {
-        bleStatus = await _bleHost!.start(roomName: roomName);
-      } catch (e) {
-        // 原因が画面で分かるよう例外文を添える(2026-11-09 の iOS 不具合は
-        // この文言だけでは原因が追えなかった)
-        bleStatus = 'BLE を開始できませんでした: $e';
-      }
-    } else {
-      bleStatus = 'この端末では利用できません';
-    }
-    _lobbyController.add(lobbyState);
+    // 近距離P2P(共通Wi-Fi不要)と BLE(Wi-Fi不要・iOS/Android混合可)の待ち受けも開始する
+    nearbyStatus = await startLink(
+      '近距離接続',
+      supported: nearbySupported,
+      start: () => (_nearbyHost = NearbyHost(
+        onChannel: attachChannel,
+      )).start(roomName: roomName),
+    );
+    if (_closing) return;
+    bleStatus = await startLink(
+      'BLE',
+      supported: bleSupported,
+      start: () =>
+          (_bleHost =
+                  bleHostFactory?.call(attachChannel) ??
+                  BleHost(onChannel: attachChannel))
+              .start(roomName: roomName),
+    );
+    if (!_lobbyController.isClosed) _lobbyController.add(lobbyState);
   }
 
   Future<void> _onRequest(HttpRequest req) async {
@@ -247,6 +262,10 @@ class HostServer {
   /// 通信路(WebSocket/近距離)をロビー・対局に接続する
   @visibleForTesting
   void attachChannel(MessageChannel channel) {
+    if (_closing) {
+      channel.close();
+      return;
+    }
     _Client? client;
     // 観戦(ギャラリー)の接続状態(このチャネル限り)
     var spectateApproved = false;
@@ -260,10 +279,7 @@ class HostServer {
         final name0 = (msg['name'] as String?)?.trim() ?? '';
         final name = name0.isEmpty ? 'ゲスト' : name0;
         if (msg['pv'] != protocolVersion) {
-          channel.send(
-            encodeMsg('kick', {'reason': 'アプリのバージョンが違います(全員が同じ版に更新してください)'}),
-          );
-          channel.close();
+          _kick(channel, 'アプリのバージョンが違います(全員が同じ版に更新してください)');
           return;
         }
         if (_started) {
@@ -284,8 +300,7 @@ class HostServer {
                 );
               },
               deny: () {
-                channel.send(encodeMsg('kick', {'reason': '観戦は許可されませんでした'}));
-                channel.close();
+                _kick(channel, '観戦は許可されませんでした');
               },
             ),
           );
@@ -394,13 +409,11 @@ class HostServer {
       // 復帰ロビー: 中断メンバー(名前が一致するゲスト)だけを受け入れる
       final slot = resume!.guestNames.indexOf(name);
       if (slot < 0 || slot >= 4) {
-        channel.send(encodeMsg('kick', {'reason': '中断した対局のメンバーのみ入れます'}));
-        channel.close();
+        _kick(channel, '中断した対局のメンバーのみ入れます');
         return null;
       }
       if (_clients[slot] != null) {
-        channel.send(encodeMsg('kick', {'reason': '同名のプレイヤーが合流済みです'}));
-        channel.close();
+        _kick(channel, '同名のプレイヤーが合流済みです');
         return null;
       }
       final client = _Client(channel, name, slot + 1);
@@ -430,19 +443,30 @@ class HostServer {
         return client;
       }
     }
-    channel.send(encodeMsg('kick', {'reason': '満席です'}));
-    channel.close();
+    _kick(channel, '満席です');
     return null;
   }
 
   /// 開始済みの対局にクライアントをつなぎ込む(再接続・遅れた合流)
   void _attachNetworkAgent(_Client c) {
     final seat = _engine?.seatOfName(c.name) ?? c.seat;
+    final engine = _engine;
+    if (engine != null) _seatClient(engine, seat, c, isCpu: false);
+  }
+
+  /// ゲストを席に着け、開始を知らせる。
+  void _seatClient(GameEngine engine, int seat, _Client c, {bool? isCpu}) {
     final agent = NetworkAgent(c.channel);
-    agent.onEmoteFromClient = (emoji) => _engine?.castEmoteFrom(agent, emoji);
+    agent.onEmoteFromClient = (emoji) => engine.castEmoteFrom(agent, emoji);
     c.agent = agent;
     c.channel.send(encodeMsg('start'));
-    _engine?.setAgent(seat, agent, connected: true, isCpu: false);
+    engine.setAgent(seat, agent, connected: true, isCpu: isCpu);
+  }
+
+  /// 理由を伝えて接続を断る
+  void _kick(MessageChannel channel, String reason) {
+    channel.send(encodeMsg('kick', {'reason': reason}));
+    channel.close();
   }
 
   void _onDisconnect(_Client client) {
@@ -455,12 +479,11 @@ class HostServer {
     client.agent = null;
     // CPUが代打(席は場決めで動くので名前で引く)
     final seat = _engine?.seatOfName(client.name) ?? client.seat;
-    final cpu = CpuAgent();
-    cpu.castEmote = (emoji) => _engine?.castEmoteFrom(cpu, emoji);
-    _engine?.setAgent(seat, cpu, connected: false);
+    _engine?.seatCpu(seat, connected: false);
   }
 
   void _broadcastLobby() {
+    if (_closing) return;
     final state = lobbyState;
     _lobbyController.add(state);
     final msg = encodeMsg('lobby', {'state': state.toJson()});
@@ -482,10 +505,7 @@ class HostServer {
     // 万一残っていたら退室してもらう(setGalleryMode が防いでいるが保険)
     final fourth = _clients[3];
     if (fourth != null) {
-      fourth.channel.send(
-        encodeMsg('kick', {'reason': 'ホストが参加するため4人目の枠がありません'}),
-      );
-      fourth.channel.close();
+      _kick(fourth.channel, 'ホストが参加するため4人目の枠がありません');
       _clients[3] = null;
     }
     final names = <String>[hostName];
@@ -511,20 +531,12 @@ class HostServer {
       final seat = i + 1;
       final c = _clients[i];
       if (c == null) {
-        final cpu = CpuAgent();
-        cpu.castEmote = (emoji) => engine.castEmoteFrom(cpu, emoji);
-        engine.setAgent(seat, cpu);
+        engine.seatCpu(seat);
       } else {
-        final agent = NetworkAgent(c.channel);
-        agent.onEmoteFromClient = (emoji) => engine.castEmoteFrom(agent, emoji);
-        c.agent = agent;
-        c.channel.send(encodeMsg('start'));
-        engine.setAgent(seat, agent, connected: true);
+        _seatClient(engine, seat, c);
       }
     }
-    MyPaifuStore.instance.reopen(null); // 新しい試合ファイルで開始
-    engine.paifuRecorder = MyPaifuStore.instance;
-    unawaited(engine.run());
+    runWithPaifu(engine);
     session = HostGameSession(this, ui, nextGameGate);
     return session!;
   }
@@ -553,15 +565,9 @@ class HostServer {
     for (var i = 0; i < 4; i++) {
       final c = _clients[i];
       if (c == null) {
-        final cpu = CpuAgent();
-        cpu.castEmote = (emoji) => engine.castEmoteFrom(cpu, emoji);
-        engine.setAgent(i, cpu);
+        engine.seatCpu(i);
       } else {
-        final agent = NetworkAgent(c.channel);
-        agent.onEmoteFromClient = (emoji) => engine.castEmoteFrom(agent, emoji);
-        c.agent = agent;
-        c.channel.send(encodeMsg('start'));
-        engine.setAgent(i, agent, connected: true);
+        _seatClient(engine, i, c);
       }
     }
 
@@ -569,9 +575,7 @@ class HostServer {
     final watch = names[watchSeat.clamp(0, 3)];
     _hostWatchName = watch;
     engine.addSpectator(ui, watch);
-    MyPaifuStore.instance.reopen(null); // 新しい試合ファイルで開始
-    engine.paifuRecorder = MyPaifuStore.instance;
-    unawaited(engine.run());
+    runWithPaifu(engine);
     session = HostGameSession(this, ui, nextGameGate, isSpectator: true);
     return session!;
   }
@@ -585,7 +589,6 @@ class HostServer {
     final nextGameGate = NextGameGate();
     final engine = GameEngine.fromResume(data, waitNextGame: nextGameGate.wait);
     _engine = engine;
-    MyPaifuStore.instance.reopen(resume!.paifuGameId);
 
     final ui = UiAgent();
     final hostSeated = data.names.contains(hostName);
@@ -600,18 +603,12 @@ class HostServer {
         if (c != null && c.connected && c.name == name) client = c;
       }
       if (client != null) {
-        final agent = NetworkAgent(client.channel);
-        agent.onEmoteFromClient = (emoji) => engine.castEmoteFrom(agent, emoji);
-        client.agent = agent;
-        client.channel.send(encodeMsg('start'));
-        engine.setAgent(seat, agent, connected: true);
+        _seatClient(engine, seat, client);
       } else {
         // CPUメンバー、または未合流の人間メンバー(CPU代打)。
         // isCpu は fromResume が復元済みなので触らない(人間メンバーの
         // 代打でも isCpu=false のまま=再接続で本人に戻せる)。
-        final cpu = CpuAgent();
-        cpu.castEmote = (emoji) => engine.castEmoteFrom(cpu, emoji);
-        engine.setAgent(seat, cpu, connected: false);
+        engine.seatCpu(seat, connected: false);
       }
     }
     // ホストがギャラリーだった対局は、ギャラリーのまま復帰する
@@ -622,8 +619,7 @@ class HostServer {
       _hostWatchName = watch;
       engine.addSpectator(ui, watch);
     }
-    engine.paifuRecorder = MyPaifuStore.instance;
-    unawaited(engine.run());
+    runWithPaifu(engine, paifuGameId: resume!.paifuGameId);
     session = HostGameSession(this, ui, nextGameGate, isSpectator: !hostSeated);
     return session!;
   }
@@ -669,27 +665,57 @@ class HostServer {
   /// 顔文字キャストを全席に配信する
   void castEmote(int seat, int emoji) => _engine?.castEmote(seat, emoji);
 
-  Future<void> shutdown() async {
-    await _broadcaster.stop();
-    await _nearbyHost?.stop();
-    await _bleHost?.stop();
-    for (final c in _clients) {
-      await c?.channel.close();
+  /// 部屋を閉じる(何度呼んでも 1 回だけ)。
+  Future<void> shutdown() {
+    final done = _shutdownDone;
+    if (done != null) return done;
+    _closing = true;
+    final now = _shutdown();
+    _previousShutdown = now.catchError((_) {});
+    return _shutdownDone = now;
+  }
+
+  Future<void> _shutdown() async {
+    // 待ち受けの開始途中なら、途中の広告を取りこぼさないよう区切りまで待つ
+    // (Bluetooth の許可待ちは長いので上限を付ける)
+    final starting = _startDone;
+    if (starting != null) {
+      try {
+        await starting.timeout(const Duration(seconds: 3));
+      } catch (_) {}
     }
-    for (final s in _spectators) {
-      await s.channel.close();
+    // iOS の卓は BLE の参加者を切断できないので、閉じたことを文で知らせる。
+    // 経路を止めると届かないため、参加者との通信路を先に閉じる
+    if (!_started) {
+      for (final c in _clients) {
+        if (c != null && c.connected) c.channel.send(encodeMsg('closed'));
+      }
     }
-    await _http?.close(force: true);
+    await Future.wait([
+      for (final c in _clients)
+        if (c != null) c.channel.close(),
+      for (final s in _spectators) s.channel.close(),
+    ]);
+    // どれかが失敗しても残りは必ず止める(止め損ねると次の部屋の邪魔になる)
+    for (final stop in <Future<void>? Function()>[
+      _broadcaster.stop,
+      () => _nearbyHost?.stop(),
+      () => _bleHost?.stop(),
+      () => _http?.close(force: true),
+    ]) {
+      try {
+        await stop();
+      } catch (e) {
+        debugPrint('部屋の後片付けの一部に失敗: $e');
+      }
+    }
     await _lobbyController.close();
     await _spectateRequests.close();
   }
 }
 
-class HostGameSession implements GameSession {
+class HostGameSession extends EngineSideSession {
   final HostServer server;
-  final UiAgent _ui;
-  final NextGameGate _nextGameGate;
-  final _connection = StreamController<bool>.broadcast();
 
   /// ホストがギャラリー(観戦)として参加している
   @override
@@ -697,81 +723,34 @@ class HostGameSession implements GameSession {
 
   HostGameSession(
     this.server,
-    this._ui,
-    this._nextGameGate, {
+    super.ui,
+    super.nextGameGate, {
     this.isSpectator = false,
   });
-
-  @override
-  int get youSeat => _ui.latestView?.youSeat ?? 0;
-
-  @override
-  bool get isHost => true;
 
   @override
   Stream<SpectateRequest> get spectateRequests => server.spectateRequests;
 
   @override
-  GameView? get latestView => _ui.latestView;
-
-  @override
-  TurnPrompt? get activeTurnPrompt => _ui.activeTurnPrompt;
-
-  @override
-  ReactPrompt? get activeReactPrompt => _ui.activeReactPrompt;
-
-  @override
-  Stream<GameView> get views => _ui.views;
-
-  @override
-  Stream<TurnPrompt> get turnPrompts => _ui.turnPrompts;
-
-  @override
-  Stream<ReactPrompt> get reactPrompts => _ui.reactPrompts;
-
-  @override
-  Stream<EmoteCast> get emotes => _ui.emotes;
-
-  @override
-  Stream<bool> get connectionState => _connection.stream;
-
-  @override
-  bool get isConnected => true;
-
-  @override
-  void sendTurn(TurnAction action) => _ui.submitTurn(action);
-
-  @override
-  void sendReact(ReactAction action) => _ui.submitReact(action);
-
-  @override
   void sendEmote(int emoji) {
     // 観戦中の youSeat は見ているプレイヤーの席。なりすましになるので送らない
     if (isSpectator) return;
-    server.castEmote(_ui.latestView?.youSeat ?? 0, emoji);
+    server.castEmote(youSeat, emoji);
   }
 
   @override
   void advance() {
     // 観戦中の確認は席のプレイヤーの確認として扱われてしまうので送らない
     if (isSpectator) return;
-    server.ackAdvance(_ui.latestView?.youSeat ?? 0);
+    server.ackAdvance(youSeat);
   }
-
-  @override
-  void nextGame() => _nextGameGate.decide(true);
 
   @override
   Future<SuspendedHostGame?> suspend() => server.suspend();
 
   @override
-  Stream<SuspendNotice> get suspendNotices => const Stream.empty();
-
-  @override
   Future<void> dispose() async {
-    _nextGameGate.decide(false);
-    _ui.close();
-    await _connection.close();
+    await super.dispose();
     await server.shutdown();
   }
 }

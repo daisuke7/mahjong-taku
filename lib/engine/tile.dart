@@ -48,6 +48,9 @@ class Tile {
   /// 手牌ソート用(赤は同じ5の直後に並ぶ)
   static int sortKey(int t) => normalize(t) * 2 + (isRed(t) ? 1 : 0);
 
+  /// 手牌の並べ替え(理牌)の比較。`sort(Tile.compare)` で使う。
+  static int compare(int a, int b) => sortKey(a) - sortKey(b);
+
   /// スート: 0=萬 1=筒 2=索 3=字
   static int suit(int t) {
     final n = normalize(t);
@@ -130,6 +133,18 @@ class Tile {
     final n = normalize(t);
     if (n >= 27) return '${n - 26}z';
     return '${n % 9 + 1}${'mps'[n ~/ 9]}';
+  }
+
+  /// 牌種ごとに、切る候補として見せる実物を1枚選ぶ(手牌に現れる順)。
+  /// 赤5と通常の5を両方持っていれば通常の5(赤を手に残す)。
+  static Map<int, int> representatives(Iterable<int> tiles) {
+    final out = <int, int>{};
+    for (final t in tiles) {
+      final kind = normalize(t);
+      final cur = out[kind];
+      if (cur == null || (isRed(cur) && !isRed(t))) out[kind] = t;
+    }
+    return out;
   }
 
   /// [dbNotation] の逆変換(1牌)

@@ -7,6 +7,12 @@ import 'dart:typed_data';
 import 'package:bluetooth_low_energy/bluetooth_low_energy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mahjong_taku/engine/models.dart';
+import 'package:mahjong_taku/engine/resume.dart';
+import 'package:mahjong_taku/session/suspend.dart';
+import 'package:mahjong_taku/session/suspend_store.dart';
+import 'package:mahjong_taku/ui/join_screen.dart';
+import 'package:material_ui/material_ui.dart' hide ConnectionState;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mahjong_taku/net/ble_transport.dart';
 import 'package:mahjong_taku/net/client.dart';
 import 'package:mahjong_taku/net/framing.dart';
@@ -56,6 +62,12 @@ class FakePeripheralManager implements PeripheralManager {
   GATTService? service;
   Advertisement? advertisement;
   bool advertising = false;
+  int _generation = 0;
+
+  /// いまの広告が、参加者からどの端末に見えるか
+  FakePeer peer = FakePeer(
+    UUID.fromString('00000000-0000-0000-0000-00000000aaaa'),
+  );
   int maxNotifyLength = 185;
   BluetoothLowEnergyState _state = BluetoothLowEnergyState.poweredOn;
 
@@ -106,6 +118,17 @@ class FakePeripheralManager implements PeripheralManager {
     if (hangOnAdvertise) return Completer<void>().future;
     advertisement = a;
     advertising = true;
+    // Android は広告を始めるたびにアドレスを変えるので、別の端末に見える
+    _generation++;
+    peer = FakePeer(
+      UUID.fromString(
+        '00000000-0000-0000-0000-${(0xaaaa + _generation).toRadixString(16).padLeft(12, '0')}',
+      ),
+    );
+    // すでに探索中の参加者にも見える
+    for (final c in air?.centrals ?? const <FakeCentralManager>[]) {
+      if (c.discovering) c.sawAdvertisement();
+    }
   }
 
   @override
@@ -168,9 +191,7 @@ class FakeCentralManager implements CentralManager {
       StreamController<PeripheralConnectionStateChangedEventArgs>.broadcast();
   final _stateChanged =
       StreamController<BluetoothLowEnergyStateChangedEventArgs>.broadcast();
-  final hostPeer = FakePeer(
-    UUID.fromString('00000000-0000-0000-0000-00000000aaaa'),
-  );
+  FakePeer get hostPeer => air.peripheralManager.peer;
   bool discovering = false;
   int maxWriteLength = 185;
 
@@ -198,19 +219,32 @@ class FakeCentralManager implements CentralManager {
   @override
   Future<void> startDiscovery({List<UUID>? serviceUUIDs}) async {
     discovering = true;
-    final adv = air.peripheralManager.advertisement;
-    if (adv != null && air.peripheralManager.advertising) {
-      // 広告が見える
-      scheduleMicrotask(
-        () => _discovered.add(DiscoveredEventArgs(hostPeer, -50, adv)),
-      );
-    }
+    if (air.peripheralManager.advertising) sawAdvertisement();
+  }
+
+  /// 広告が見える
+  void sawAdvertisement() {
+    final peer = hostPeer;
+    final adv = air.peripheralManager.advertisement!;
+    scheduleMicrotask(
+      () => _discovered.add(DiscoveredEventArgs(peer, -50, adv)),
+    );
   }
 
   @override
   Future<void> stopDiscovery() async => discovering = false;
   @override
-  Future<void> connect(Peripheral p) async {}
+  Future<void> connect(Peripheral p) async {
+    // 閉じた部屋の古いアドレスには、いつまでもつながらない
+    if (p.uuid != hostPeer.uuid || !air.peripheralManager.advertising) {
+      return Completer<void>().future;
+    }
+  }
+
+  /// 閉じた部屋の広告が遅れて届く
+  void discoverLate(FakePeer peer) => _discovered.add(
+    DiscoveredEventArgs(peer, -50, air.peripheralManager.advertisement!),
+  );
   @override
   Future<void> disconnect(Peripheral p) async {
     _connState.add(
@@ -289,6 +323,64 @@ void main() {
     expect(bleProfileFor(0).maxChunkBytes, 20);
     expect(bleProfileFor(5).maxChunkBytes, 20);
     expect(bleProfileFor(99999).maxChunkBytes, 20);
+  });
+
+  group('部屋の識別', () {
+    BleRoom room(String name, {Uint8List? tag}) =>
+        BleRoom(id: 'x', name: name, tag: tag);
+
+    test('Android の広告は名前を載せず識別値を載せ、31バイトに収まる', () {
+      final adv = bleAdvertisementFor('プレイヤーの卓', android: true);
+      expect(adv.name, isNull); // 載せると端末の Bluetooth 名が書き換わる
+      final data = adv.manufacturerSpecificData.single;
+      // flags 3 + 128bit UUID 18 + メーカー固有データの見出し 4
+      expect(3 + 18 + 4 + data.data.length, lessThanOrEqualTo(31));
+    });
+
+    test('iOS の広告は名前とサービスUUIDだけ(他はプラグインが受け付けない)', () {
+      final adv = bleAdvertisementFor('プレイヤーの卓', android: false);
+      expect(adv.name, 'プレイヤーの卓');
+      expect(adv.manufacturerSpecificData, isEmpty);
+    });
+
+    test('識別値の計算は固定(変えると版の違う端末で照合できない)', () {
+      expect(bleRoomTag(''), [0x81, 0x1C, 0x9D, 0xC5]);
+      expect(bleRoomTag('a'), [0xE4, 0x0C, 0x29, 0x2C]);
+    });
+
+    test('識別値があれば、表示名によらず識別値で決める', () {
+      final r = room('BLEの卓', tag: bleRoomTag('大輔の卓'));
+      expect(r.isRoom('大輔の卓'), isTrue);
+      expect(r.isRoom('太郎の卓'), isFalse);
+      expect(r.isRoom('BLEの卓'), isFalse);
+    });
+
+    test('識別値が無ければ名前で決め、途中で切れた名前も先頭一致で認める', () {
+      expect(room('プレイヤーの卓').isRoom('プレイヤーの卓'), isTrue);
+      expect(room('プレ').isRoom('プレイヤーの卓'), isTrue);
+      expect(room('プレ\uFFFD').isRoom('プレイヤーの卓'), isTrue);
+      expect(room('太郎').isRoom('プレイヤーの卓'), isFalse);
+      // 末尾まで届いている名前は、別の部屋
+      expect(room('Aの卓').isRoom('Aの卓Bの卓'), isFalse);
+      // 名前も識別値も無い卓(旧版の Android)には自動で入らない
+      expect(room('BLEの卓').isRoom('プレイヤーの卓'), isFalse);
+      expect(room('').isRoom('プレイヤーの卓'), isFalse);
+    });
+
+    test('Android の卓を探すと、識別値から中断した部屋だと分かる', () async {
+      final air = FakeAir();
+      await air.peripheralManager.startAdvertising(
+        bleAdvertisementFor('大輔の卓', android: true),
+      );
+      final cm = air.addCentral('00000000-0000-0000-0000-000000000009');
+      final browser = BleBrowser(manager: () => cm);
+      final first = browser.rooms.first;
+      expect(await browser.start(), isNull);
+      final found = (await first.timeout(const Duration(seconds: 2))).single;
+      expect(found.name, 'BLEの卓');
+      expect(found.isRoom('大輔の卓'), isTrue);
+      await browser.stop();
+    });
   });
 
   test('UUID は固定値(変えるとバージョン間で見つけ合えなくなる)', () {
@@ -526,5 +618,127 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(done, isTrue);
     await bleHost.stop();
+  });
+
+  test('前の部屋の後片付けが遅れても、次の部屋の BLE の広告は残る', () async {
+    final pm = FakePeripheralManager();
+    HostServer room(String name) => HostServer(
+      roomName: name,
+      hostName: 'ホスト',
+      config: const GameConfig(),
+      bleHostFactory: (onChannel) =>
+          BleHost(onChannel: onChannel, manager: () => pm),
+    );
+    final lobby = room('前');
+    await lobby.start();
+    expect(pm.advertising, isTrue);
+    unawaited(lobby.shutdown()); // 待たずに次を開く
+    final next = room('次');
+    await next.start();
+    await lobby.shutdown(); // 2 回目は何もしない
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(pm.advertising, isTrue);
+    expect(pm.service, isNotNull);
+    await next.shutdown();
+    expect(pm.advertising, isFalse);
+  });
+
+  testWidgets('復帰待ちの参加者は、通常ロビーが閉じても復帰ロビーへ入り直す', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SuspendStore.saveGuest(
+      SuspendedGuestGame(
+        roomName: 'ホストの卓',
+        playerName: 'ゲストA',
+        savedAt: DateTime(2026),
+      ),
+    );
+    final air = FakeAir();
+    Future<(HostServer, BleHost)> open(SuspendedHostGame? resume) async {
+      final server = HostServer(
+        roomName: 'ホストの卓',
+        hostName: 'ホスト',
+        config: const GameConfig(),
+        resume: resume,
+      );
+      final ble = BleHost(
+        onChannel: server.attachChannel,
+        manager: () => air.peripheralManager,
+      );
+      await ble.start(roomName: 'ホストの卓');
+      return (server, ble);
+    }
+
+    Future<void> settle(int seconds) async {
+      for (var i = 0; i < seconds * 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    final (lobby, lobbyBle) = await open(null);
+    final cm = air.addCentral('00000000-0000-0000-0000-000000000021');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: JoinScreen(
+          playerName: '別の名前',
+          bleBrowser: BleBrowser(manager: () => cm),
+        ),
+      ),
+    );
+    await settle(1);
+    await tester.tap(find.text('復帰する'));
+    await settle(1);
+    // ホストがまだ通常ロビーなので、いったんそこへ入る
+    expect(lobby.lobbyState.players[1].name, 'ゲストA');
+
+    // ホストが復帰ロビーへ切り替える
+    // (疑似時計の上なので await せず、時間を進めて終わらせる)
+    unawaited(lobby.shutdown());
+    unawaited(lobbyBle.stop());
+    // 購読の取り消しは疑似時計の外で完了するので、実時間も少し進める
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(air.peripheralManager.advertising, isFalse);
+    expect(find.text('入室しました'), findsNothing);
+    // 閉じた部屋が一覧に残っていても、そこへつなぎに行かない(2026-12-29 実機:
+    // 古い部屋への接続と失敗を繰り返し、探し直しが一度も走らなかった)
+    cm.discoverLate(cm.hostPeer);
+    await settle(1);
+    final saved = SuspendedHostGame.capture(
+      roomName: 'ホストの卓',
+      hostName: 'ホスト',
+      savedAt: DateTime(2026),
+      data: ResumeData(
+        config: const GameConfig(),
+        names: const ['ホスト', 'ゲストA', 'C1', 'C2'],
+        isCpu: const [false, false, true, true],
+        seatMember: const [0, 1, 2, 3],
+        dealer: 0,
+        roundWind: 0,
+        kyoku: 1,
+        honba: 0,
+        handsPlayed: 0,
+        scores: const [25000, 25000, 25000, 25000],
+        riichiSticks: 0,
+        statWins: const [0, 0, 0, 0],
+        statRiichis: const [0, 0, 0, 0],
+        statDealIns: const [0, 0, 0, 0],
+        history: const [],
+        wall: const [],
+        actions: const [],
+      ),
+    );
+    final (resumed, resumedBle) = await open(saved);
+    expect(resumed.lobbyState.players[1].waiting, isTrue);
+    await settle(10);
+    expect(resumed.lobbyState.players[1].name, 'ゲストA');
+    expect(resumed.lobbyState.players[1].waiting, isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    unawaited(resumedBle.stop());
+    await settle(3);
   });
 }
